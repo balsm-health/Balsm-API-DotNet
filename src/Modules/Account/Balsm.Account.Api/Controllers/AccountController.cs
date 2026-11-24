@@ -133,9 +133,16 @@ public sealed class AccountController(IMediator mediator) : ControllerBase
 
     // PATCH /account/language  (T169, FR-301)
     [HttpPatch("language")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ChangeLanguage([FromBody] ChangeLanguageRequest req, CancellationToken ct)
     {
-        await mediator.Send(new ChangeLanguageCommand(CurrentUserId, req.Language), ct);
+        var result = await mediator.Send(new ChangeLanguageCommand(CurrentUserId, req.Language), ct);
+
+        if (result.IsFailure)
+            return result.ToProblem(HttpContext);
+
         return Ok(new { data = new { preferred_language = req.Language } });
     }
 }
