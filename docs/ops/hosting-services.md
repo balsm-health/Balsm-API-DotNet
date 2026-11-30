@@ -115,3 +115,11 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 - **Phase 1 (now):** rows 1–9. Rows 1–6 boot the MVP; rows 7–9 (Redis, object storage, CDN) requested upfront, wired as features land.
 - **Engagement:** F1 (realtime), F3 (queue).
 - **Clinical depth:** F2 (radiology/PACS), F4 (search), F5 (FHIR/HL7).
+
+## Immediate account deletion (dev/staging only)
+
+`POST /deletion/immediate` erases the caller's account at once instead of after the 7-day grace period, so testers can re-run sign-up flows. It is gated by `Deletion:AllowImmediate` (default `false`; the endpoint answers 404 when off).
+
+- **Local dev:** on in `appsettings.Development.json`.
+- **Staging:** set the GitHub Actions **variable** (not secret) `DELETION_ALLOW_IMMEDIATE=true`. The staging deploy passes it over SSH; `deploy-staging.sh` upserts it into the compose env file and `docker-compose.yml` maps it to `Deletion__AllowImmediate` (default `false`).
+- **Production:** never. `deploy-production.yml` does not carry the variable, so production always answers 404.

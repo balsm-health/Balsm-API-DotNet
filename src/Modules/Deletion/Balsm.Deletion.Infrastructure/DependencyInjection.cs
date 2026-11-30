@@ -23,6 +23,8 @@ public static class DependencyInjection
         services.AddScoped<DbContext>(sp => sp.GetRequiredService<DeletionDbContext>());
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
 
+        services.AddScoped(sp => new Services.AccountPurger(
+            sp, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Services.AccountPurger>>()));
         services.AddHostedService<DeletionPurgeJob>();
 
         return services;

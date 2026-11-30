@@ -136,6 +136,33 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/immediate'
+    name: POST /deletion/immediate
+    meta:
+      id: req_deletion_immediate
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1000
+    method: POST
+    description: |-
+      Dev/staging only. Erases the caller's account now, skipping the 7-day grace period.
+      Requires an authenticated user (own account only). 204 on success; 404 when the
+      server does not set Deletion:AllowImmediate (the default, and always in production).
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000003
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
 cookieJar:
   name: Default Jar
   meta:
