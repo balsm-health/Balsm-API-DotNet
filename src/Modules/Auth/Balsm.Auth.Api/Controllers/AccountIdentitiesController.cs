@@ -43,12 +43,13 @@ public sealed class AccountIdentitiesController(IMediator mediator) : Controller
     [SocialSignInRateLimit]
     [ProducesResponseType<AccountIdentitiesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)] // id_token missing
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in, or invalid ID token
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status422UnprocessableEntity)] // InvalidProviderToken
     [ProducesResponseType(StatusCodes.Status404NotFound)] // Google not configured
     [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status409Conflict)] // IdentityInUse, ProviderAlreadyLinked
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     [EndpointSummary("Connect Google")]
-    [EndpointDescription("Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected.")]
+    [EndpointDescription("Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected; 422 InvalidProviderToken when the ID token fails validation.")]
     [EndpointName("Auth_LinkGoogleIdentity")]
     [Tags("Auth/AccountIdentities")]
     public async Task<IActionResult> LinkGoogle([FromBody] LinkGoogleIdentityRequest req, CancellationToken ct)
@@ -72,12 +73,13 @@ public sealed class AccountIdentitiesController(IMediator mediator) : Controller
     [SocialSignInRateLimit]
     [ProducesResponseType<AccountIdentitiesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)] // id_token missing
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in, invalid ID token, missing or mismatched nonce
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status422UnprocessableEntity)] // InvalidProviderToken: invalid ID token, missing or mismatched nonce
     [ProducesResponseType(StatusCodes.Status404NotFound)] // Apple not configured
     [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status409Conflict)] // IdentityInUse, ProviderAlreadyLinked
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     [EndpointSummary("Connect Apple")]
-    [EndpointDescription("Links the Apple account in the ID token to the signed-in user. Same conflicts as Connect Google.")]
+    [EndpointDescription("Links the Apple account in the ID token to the signed-in user. Same conflicts as Connect Google; 422 InvalidProviderToken for an invalid ID token or nonce.")]
     [EndpointName("Auth_LinkAppleIdentity")]
     [Tags("Auth/AccountIdentities")]
     public async Task<IActionResult> LinkApple([FromBody] LinkAppleIdentityRequest req, CancellationToken ct)
@@ -117,7 +119,11 @@ public sealed class AccountIdentitiesController(IMediator mediator) : Controller
     {
         if (result.IsSuccess) return Ok(Wrap(result.Value!));
         var body = new IdentityErrorResponse(new IdentityError(result.Error!.Code, result.Error.Message));
-        return result.Error == AuthErrors.IdentityNotLinked ? NotFound(body) : Conflict(body);
+        if (result.Error == AuthErrors.IdentityNotLinked) return NotFound(body);
+        // 422, not 401: a 401 on this authenticated route would make the app
+        // refresh its own session and replay the request.
+        if (result.Error == AuthErrors.InvalidProviderToken) return UnprocessableEntity(body);
+        return Conflict(body);
     }
 
     private static AccountIdentitiesResponse Wrap(IReadOnlyList<AccountIdentityDto> identities) =>
@@ -148,5 +154,5 @@ public sealed record AccountIdentitiesData(IReadOnlyList<AccountIdentityDto> Ide
 public sealed record IdentityErrorResponse(IdentityError Error);
 
 /// <summary>An expected failure. Codes: <c>IdentityInUse</c>, <c>ProviderAlreadyLinked</c>,
-/// <c>LastSignInMethod</c>, <c>IdentityNotLinked</c>.</summary>
+/// <c>LastSignInMethod</c>, <c>IdentityNotLinked</c>, <c>InvalidProviderToken</c>.</summary>
 public sealed record IdentityError(string Code, string Message);

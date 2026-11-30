@@ -29,4 +29,9 @@ public static class AuthErrors
     /// <summary>The user has no identity of that provider.</summary>
     public static readonly Error IdentityNotLinked =
         new("IdentityNotLinked", "No such sign-in method is connected.");
+
+    /// <summary>The Apple/Google ID token failed validation (signature, audience,
+    /// expiry or Apple nonce) on a link request.</summary>
+    public static readonly Error InvalidProviderToken =
+        new("InvalidProviderToken", "The sign-in token could not be verified.");
 }

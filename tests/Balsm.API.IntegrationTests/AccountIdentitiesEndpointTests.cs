@@ -32,6 +32,7 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
     : IClassFixture<LiteWebAppFactory>
 {
     private const string RawNonce = "link-nonce";
+    private const string InvalidToken = "invalid";
 
     private WebApplicationFactory<Program> Host(bool clientIdsConfigured = true, RecordingAppleTokenClient? apple = null) =>
         factory.WithWebHostBuilder(b =>
@@ -191,7 +192,7 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
     }
 
     [Fact]
-    public async Task PostApple_WrongNonce_Returns401()
+    public async Task PostApple_WrongNonce_Returns422InvalidProviderToken()
     {
         using var host = Host();
         var userId = Guid.NewGuid();
@@ -203,7 +204,8 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
             nonce = "not-the-nonce",
         });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await ErrorCodeAsync(response)).Should().Be("InvalidProviderToken");
         (await FindAsync(host, userId, "apple")).Should().BeNull();
     }
 
@@ -250,6 +252,62 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task PostGoogle_DifferentSubAlreadyLinked_Returns409ProviderAlreadyLinked()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.Create(userId, "google", $"g-{Guid.NewGuid():N}", null));
+
+        var response = await ClientFor(host, userId)
+            .PostAsJsonAsync("/account/identities/google", new { id_token = $"g-{Guid.NewGuid():N}" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(response)).Should().Be("ProviderAlreadyLinked");
+    }
+
+    [Fact]
+    public async Task PostGoogle_InvalidToken_Returns422InvalidProviderToken()
+    {
+        using var host = Host();
+
+        var response = await ClientFor(host, Guid.NewGuid())
+            .PostAsJsonAsync("/account/identities/google", new { id_token = InvalidToken });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await ErrorCodeAsync(response)).Should().Be("InvalidProviderToken");
+    }
+
+    [Fact]
+    public async Task DeleteGoogle_OtherUsersIdentity_IsUntouched()
+    {
+        using var host = Host();
+        var owner = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.CreateEmail(owner, $"{owner:N}@example.test"),
+            UserIdentity.Create(owner, "google", $"g-{Guid.NewGuid():N}", null));
+        var intruder = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.CreateEmail(intruder, $"{intruder:N}@example.test"));
+
+        var response = await ClientFor(host, intruder).DeleteAsync("/account/identities/google");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await FindAsync(host, owner, "google")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task PostGoogle_21stCallInWindow_Returns429()
+    {
+        using var host = Host(clientIdsConfigured: false);
+        var client = ClientFor(host, Guid.NewGuid());
+
+        for (var i = 0; i < 20; i++)
+            (await client.PostAsJsonAsync("/account/identities/google", new { id_token = "g-x" }))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound, $"call {i + 1} is within the limit");
+        var limited = await client.PostAsJsonAsync("/account/identities/google", new { id_token = "g-x" });
+
+        limited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
     /// Records Apple calls instead of reaching Apple.
     public sealed class RecordingAppleTokenClient()
         : AppleTokenClient(null!, new ConfigurationBuilder().Build(), NullLogger<AppleTokenClient>.Instance)
@@ -274,7 +332,7 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
         : GoogleOidcValidator(configuration, logger)
     {
         public override Task<GoogleTokenPayload?> ValidateAsync(string idToken, CancellationToken ct) =>
-            Task.FromResult<GoogleTokenPayload?>(new GoogleTokenPayload(idToken, null, false));
+            Task.FromResult(idToken == InvalidToken ? null : new GoogleTokenPayload(idToken, null, false));
     }
 
     /// Treats the ID token as the subject and binds it to <see cref="RawNonce"/>.

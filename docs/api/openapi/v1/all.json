@@ -1160,7 +1160,7 @@
     },
     "/account/identities/apple": {
       "post": {
-        "description": "Links the Apple account in the ID token to the signed-in user. Same conflicts as Connect Google.",
+        "description": "Links the Apple account in the ID token to the signed-in user. Same conflicts as Connect Google; 422 InvalidProviderToken for an invalid ID token or nonce.",
         "operationId": "Auth_LinkAppleIdentity",
         "requestBody": {
           "content": {
@@ -1228,6 +1228,16 @@
             },
             "description": "Conflict"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1247,7 +1257,7 @@
     },
     "/account/identities/google": {
       "post": {
-        "description": "Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected.",
+        "description": "Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected; 422 InvalidProviderToken when the ID token fails validation.",
         "operationId": "Auth_LinkGoogleIdentity",
         "requestBody": {
           "content": {
@@ -1314,6 +1324,16 @@
               }
             },
             "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "429": {
             "content": {

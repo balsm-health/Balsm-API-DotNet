@@ -135,11 +135,11 @@ public sealed class AccountIdentityHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkGoogle_InvalidToken_ThrowsUnauthorized()
+    public async Task LinkGoogle_InvalidToken_ReturnsInvalidProviderToken()
     {
-        var act = () => Handler(google: null).Handle(new LinkGoogleIdentityCommand(UserId, "t"), CancellationToken.None);
+        var result = await Handler(google: null).Handle(new LinkGoogleIdentityCommand(UserId, "t"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        result.Error.Should().Be(AuthErrors.InvalidProviderToken);
     }
 
     [Fact]
@@ -173,12 +173,12 @@ public sealed class AccountIdentityHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkApple_NonceMismatch_ThrowsUnauthorizedAndLinksNothing()
+    public async Task LinkApple_NonceMismatch_ReturnsInvalidProviderTokenAndLinksNothing()
     {
-        var act = () => Handler(apple: ApplePayload("a-1"))
+        var result = await Handler(apple: ApplePayload("a-1"))
             .Handle(new LinkAppleIdentityCommand(UserId, "t", "code-1", "wrong"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        result.Error.Should().Be(AuthErrors.InvalidProviderToken);
         (await _db.UserIdentities.CountAsync()).Should().Be(0);
     }
 
@@ -254,6 +254,124 @@ public sealed class AccountIdentityHandlerTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         _appleTokens.Revoked.Should().Equal("r-1");
         (await _db.UserIdentities.AnyAsync(i => i.Provider == "apple")).Should().BeFalse();
+    }
+
+    // ── Races ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Database_SecondGoogleIdentityForSameUser_IsRejected()
+    {
+        await SeedAsync(UserIdentity.Create(UserId, "google", "g-1", null));
+        _db.UserIdentities.Add(UserIdentity.Create(UserId, "google", "g-2", null));
+
+        var act = () => _db.SaveChangesAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task Unlink_ReadsAndDeletesIdentitiesInsideOneTransaction()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
+            UserIdentity.Create(UserId, "google", "g-1", null));
+        var recorder = new CommandRecorder();
+        using var db = Context(recorder);
+
+        var result = await Handler(db).Handle(new UnlinkIdentityCommand(UserId, "google"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var unlinkCommands = recorder.Commands
+            .TakeWhile(c => !c.Sql.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
+            .Append(recorder.Commands.First(c => c.Sql.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        unlinkCommands.Should().NotBeEmpty().And.OnlyContain(c => c.InTransaction);
+    }
+
+    [Theory]
+    [InlineData("other", "IdentityInUse")]
+    [InlineData("self-other-sub", "ProviderAlreadyLinked")]
+    [InlineData("self-same-sub", null)]
+    public async Task LinkGoogle_LosesRaceToUniqueIndex_MapsToConflictOrSuccess(string winner, string? expectedCode)
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"));
+        var racer = winner switch
+        {
+            "other" => UserIdentity.Create(OtherUserId, "google", "g-1", null),
+            "self-other-sub" => UserIdentity.Create(UserId, "google", "g-2", null),
+            _ => UserIdentity.Create(UserId, "google", "g-1", null),
+        };
+        using var db = Context(new RaceInserter(_connection, racer));
+
+        var result = await Handler(db, google: new("g-1", null, false))
+            .Handle(new LinkGoogleIdentityCommand(UserId, "t"), CancellationToken.None);
+
+        if (expectedCode is null) result.IsSuccess.Should().BeTrue();
+        else result.Error!.Code.Should().Be(expectedCode);
+    }
+
+    private AuthDbContext Context(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor interceptor)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<Balsm.SharedKernel.Events.IDomainEventDispatcher, NullDispatcher>();
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection).AddInterceptors(interceptor));
+        return services.BuildServiceProvider().GetRequiredService<AuthDbContext>();
+    }
+
+    private AccountIdentityHandler Handler(AuthDbContext db, GoogleTokenPayload? google = null) => new(
+        db, new FakeGoogleValidator(_config, google), new FakeAppleValidator(_config, null), _appleTokens, _cipher,
+        NullLogger<AccountIdentityHandler>.Instance);
+
+    /// Records every command touching user_identities and whether a transaction was open.
+    private sealed class CommandRecorder : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public List<(string Sql, bool InTransaction)> Commands { get; } = [];
+
+        private void Record(System.Data.Common.DbCommand command)
+        {
+            if (command.CommandText.Contains("user_identities", StringComparison.Ordinal))
+                Commands.Add((command.CommandText, command.Transaction is not null));
+        }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// Inserts a competing identity just before the handler's own save, as a
+    /// concurrent request would, so the save hits the unique index.
+    private sealed class RaceInserter(SqliteConnection connection, UserIdentity racer)
+        : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_done)
+            {
+                _done = true;
+                var services = new ServiceCollection();
+                services.AddSingleton<Balsm.SharedKernel.Events.IDomainEventDispatcher, NullDispatcher>();
+                services.AddDbContext<AuthDbContext>(o => o.UseSqlite(connection));
+                using var other = services.BuildServiceProvider().GetRequiredService<AuthDbContext>();
+                other.UserIdentities.Add(racer);
+                await other.SaveChangesAsync(cancellationToken);
+            }
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

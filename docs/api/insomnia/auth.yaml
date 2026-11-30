@@ -526,7 +526,7 @@ collection:
       rebuildPath: true
   - url: '{{ _.base_url }}/account/identities/google'
     name: POST /account/identities/google
-    description: "Requires an authenticated Balsm user. Same 200 body as GET. 401 invalid token; 404 Google not configured; 409 {\"error\":{\"code\":\"IdentityInUse\"}} or ProviderAlreadyLinked; 429 rate limited."
+    description: "Requires an authenticated Balsm user. Same 200 body as GET. 401 not signed in; 422 {\"error\":{\"code\":\"InvalidProviderToken\"}} invalid ID token; 404 Google not configured; 409 {\"error\":{\"code\":\"IdentityInUse\"}} or ProviderAlreadyLinked; 429 rate limited."
     meta:
       id: req_account_identities_google
       created: 1764460800000
@@ -555,7 +555,7 @@ collection:
       rebuildPath: true
   - url: '{{ _.base_url }}/account/identities/apple'
     name: POST /account/identities/apple
-    description: "Requires an authenticated Balsm user. nonce is the raw nonce (its SHA-256 hex is in the token). Same responses as Google."
+    description: "Requires an authenticated Balsm user. nonce is the raw nonce (its SHA-256 hex is in the token). Same responses as Google; a wrong nonce is also 422 InvalidProviderToken."
     meta:
       id: req_account_identities_apple
       created: 1764460800000
