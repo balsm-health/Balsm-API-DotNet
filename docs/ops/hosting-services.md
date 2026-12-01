@@ -118,15 +118,25 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 
 ## Immediate account deletion (dev/staging only)
 
-`POST /deletion/immediate` erases the caller's account at once instead of after the 7-day grace period, so testers can re-run sign-up flows. It is gated by `Deletion:AllowImmediate` (default `false`; the endpoint answers 404 when off).
+`POST /deletion/immediate` erases the caller's account at once instead of after the grace period, so testers can re-run sign-up flows. It is gated by `Deletion:AllowImmediate` (default `false`; the endpoint answers 404 when off).
 
 - **Local dev:** on in `appsettings.Development.json`.
 - **Staging:** set the GitHub Actions **variable** (not secret) `DELETION_ALLOW_IMMEDIATE=true`. The staging deploy passes it over SSH; `deploy-staging.sh` upserts it into the compose env file and `docker-compose.yml` maps it to `Deletion__AllowImmediate` (default `false`).
 - **Production:** never. `deploy-production.yml` does not carry the variable, so production always answers 404.
 
+## Account-deletion grace period and purge schedule
+
+`Deletion:GracePeriod` (TimeSpan, e.g. `7.00:00:00`, `00:05:00`) is how long a confirmed deletion can be cancelled; `Deletion:PurgeCron` (UTC, 5-field cron) is when the purge job erases accounts whose grace period has ended. Unset they are 7 days and nightly at 04:00 UTC. The confirmation email (en/ar) and the confirm pages state the configured period; `grace_until` in the API responses is computed from it.
+
+- **Production:** 7 days / nightly. `deploy-production.yml` sends `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON` from the Actions variables `PROD_DELETION_GRACE_PERIOD` / `PROD_DELETION_PURGE_CRON`, defaulting to `7.00:00:00` / `0 4 * * *`.
+- **Staging:** 5 minutes / every minute. `deploy-staging.yml` defaults to `00:05:00` / `* * * * *` (override with the variables `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON`); `deploy-staging.sh` upserts them and `docker-compose.yml` maps them to `Deletion__GracePeriod` / `Deletion__PurgeCron`.
+- **Local dev:** 5 minutes / every minute in `appsettings.Development.json` (the "Run API (Cloud)" launch profile runs as Development).
+- **Boot check:** the API refuses to start with a grace period of zero or less, an invalid cron, or — in any deployment whose `Deployment:Environment` is not `staging` (unset counts as production) — a grace period under 7 days. A Development host is exempt. So a staging value can never shorten production.
+- **Overlap:** the purge runs one at a time per instance (each run finishes before the next occurrence is computed). A failed Apple revoke is retried on every run until 5 days past the grace period, so on staging that is once a minute.
+
 ## Account-deletion email confirmation (production)
 
-With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the 7-day grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?token=…` (`t` is still accepted), a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
+With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?token=…` (`t` is still accepted), a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
 
 - **Production:** on. `deploy-production.yml` sends `DELETION_CONFIRM_BY_EMAIL` from the Actions variable `PROD_DELETION_CONFIRM_BY_EMAIL`, defaulting to `true`.
 - **Staging / local dev:** off (`docker-compose.yml` and `bootstrap-staging-env.sh` default to `false`). Set the staging variable `DELETION_CONFIRM_BY_EMAIL=true` to try it there.

@@ -26,6 +26,7 @@ plain_keys=(
   TRAEFIK_ROUTER TRAEFIK_CERTRESOLVER
   BALSM_INTERNAL_SUBNET POSTGRES_DB POSTGRES_USER JWT_ISSUER JWT_AUDIENCE
   GOOGLE_CLIENT_ID APPLE_CLIENT_ID SOCIAL_SIGN_IN_ENABLED APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY DELETION_ALLOW_IMMEDIATE DELETION_CONFIRM_BY_EMAIL
+  DELETION_GRACE_PERIOD DELETION_PURGE_CRON
   RESEND_API_KEY RESEND_FROM
   OTP_LINK_BASE_URL OTP_APP_LINK_SCHEME OTP_WEB_APP_URL CORS_ALLOWED_ORIGINS
   SENTRY_DSN SENTRY_TRACES_SAMPLE_RATE SENTRY_PROFILES_SAMPLE_RATE
@@ -57,6 +58,8 @@ default_for() {
       TRAEFIK_CERTRESOLVER)   printf 'cloudflare'; return ;;
       BALSM_INTERNAL_SUBNET)  printf '10.250.243.0/24'; return ;;
       POSTGRES_DB)            printf 'balsm_prod'; return ;;
+      DELETION_GRACE_PERIOD)  printf '7.00:00:00'; return ;;
+      DELETION_PURGE_CRON)    printf '0 4 * * *'; return ;;
     esac
   fi
   case "$1" in
@@ -80,6 +83,9 @@ default_for() {
     SOCIAL_SIGN_IN_ENABLED)      printf 'false' ;;
     DELETION_ALLOW_IMMEDIATE)    printf 'false' ;;
     DELETION_CONFIRM_BY_EMAIL)   printf 'false' ;;
+    # Staging: a deletion completes within minutes so it can be tested end to end.
+    DELETION_GRACE_PERIOD)       printf '00:05:00' ;;
+    DELETION_PURGE_CRON)         printf '* * * * *' ;;
     GOOGLE_CLIENT_ID|APPLE_CLIENT_ID|APPLE_TEAM_ID|APPLE_KEY_ID|APPLE_PRIVATE_KEY|RESEND_API_KEY|OTP_WEB_APP_URL|SENTRY_DSN) printf '' ;;
     POSTGRES_PASSWORD) openssl rand -base64 36 | tr -d '\n' | tr '+/' 'AB' | cut -c1-40 ;;
     JWT_SECRET|OTP_HMAC_SECRET|RECOVERY_SECRET) openssl rand -hex 48 ;;

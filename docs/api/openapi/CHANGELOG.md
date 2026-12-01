@@ -4,6 +4,13 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-01 — Deletion: configurable grace period (non-breaking)
+
+No contract change. `grace_until` (intake, confirm, status) is now
+`Deletion:GracePeriod` after confirmation instead of a fixed 7 days: 7 days in
+production, 5 minutes on staging and local dev, where the purge runs every
+minute. Clients must show `grace_until` rather than assume 7 days. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
 ## 2026-12-01 — Deletion: status, resend, re-authentication, cancel link (breaking for intake/immediate)
 
 New authenticated `GET /account/deletion/status` (`state`: `none` |

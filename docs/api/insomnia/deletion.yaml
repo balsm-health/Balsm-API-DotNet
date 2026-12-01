@@ -166,7 +166,7 @@ collection:
       sortKey: -1000
     method: POST
     description: |-
-      Dev/staging only. Erases the caller's account now, skipping the 7-day grace period.
+      Dev/staging only. Erases the caller's account now, skipping the grace period.
       Requires an authenticated user (own account only) and "reauth" as for intake
       (403 ReauthRequired/ReauthFailed, 429 after 5 failures in 15 minutes). 204 on success;
       404 when the server does not set Deletion:AllowImmediate (the default, and always in production).

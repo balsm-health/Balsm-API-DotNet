@@ -62,6 +62,11 @@ services:
       Deletion__AllowImmediate: ${DELETION_ALLOW_IMMEDIATE:-false}
       # Production: a deletion request starts the grace period only after the emailed link is confirmed.
       Deletion__ConfirmByEmail: ${DELETION_CONFIRM_BY_EMAIL:-false}
+      # How long a confirmed deletion can be cancelled, and the UTC cron of the
+      # purge that erases accounts once it ends. Unset = 7 days, nightly.
+      # Production refuses to boot with a grace period under 7 days.
+      Deletion__GracePeriod: ${DELETION_GRACE_PERIOD:-7.00:00:00}
+      Deletion__PurgeCron: ${DELETION_PURGE_CRON:-0 4 * * *}
       Apple__TeamId: ${APPLE_TEAM_ID:-}
       Apple__KeyId: ${APPLE_KEY_ID:-}
       Apple__PrivateKey: ${APPLE_PRIVATE_KEY:-}
