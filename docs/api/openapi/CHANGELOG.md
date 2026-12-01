@@ -10,7 +10,7 @@ New operations `Auth_StartEmailIdentity` — `POST /account/identities/email/sta
 and `Auth_CompleteEmailIdentity` — `POST /account/identities/email/complete` `{email, code, password}` → `200` (same body as `GET /account/identities`) | `400 WeakPassword` / `InvalidEmail` | `422 InvalidCode` | `409 EmailInUse` / `ProviderAlreadyLinked` | `423` | `429` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
 `DELETE /account/identities/{provider}` now also takes `email`, and `can_disconnect` is true for every method while the user has more than one ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
 `OidcRequest` gains optional `given_name` / `family_name` (`POST /auth/apple`): saved to the profile when the sign-in creates the account, never over a name already set; `POST /auth/google` reads the ID token's name claims the same way ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
-Consumer: `balsm_app` `AccountIdentitiesApi`, `AuthApi.signInWithApple` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+Consumer: `balsm_app` `AuthApi.startEmailIdentity` / `completeEmailIdentity` / `signInWithApple` ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
 
 ## 2026-11-28 — Auth: social sign-in switch-off keeps existing users (non-breaking)
 
