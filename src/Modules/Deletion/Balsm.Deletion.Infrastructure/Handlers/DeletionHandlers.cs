@@ -8,8 +8,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Balsm.Deletion.Infrastructure.Handlers;
 
@@ -18,6 +16,7 @@ public sealed class IntakeDeletionHandler(
     AccountDbContext accountDb,
     IDeletionConfirmationMailer mailer,
     IConfiguration configuration,
+    TimeProvider time,
     ILogger<IntakeDeletionHandler> logger)
     : IRequestHandler<IntakeDeletionCommand, IntakeDeletionResult>
 {
@@ -29,6 +28,8 @@ public sealed class IntakeDeletionHandler(
         if (account.DeletionState == DeletionState.DELETION_REQUESTED)
             return new IntakeDeletionResult("none", account.DeletionGraceUntil); // idempotent
 
+        var now = time.GetUtcNow().UtcDateTime;
+
         // Production: the grace period starts only once the owner confirms from
         // the emailed single-use link. One active confirmation per account.
         if (configuration.GetValue("Deletion:ConfirmByEmail", false))
@@ -36,13 +37,12 @@ public sealed class IntakeDeletionHandler(
             await db.DeletionConfirmations
                 .Where(c => c.UserId == cmd.UserId && c.UsedAt == null)
                 .ExecuteDeleteAsync(ct);
-            var now = DateTime.UtcNow;
-            var (confirmation, token) = DeletionConfirmation.Create(cmd.UserId, now);
-            var linkBase = configuration["Otp:LinkBaseUrl"] ?? "http://localhost:5000";
-            var link = $"{linkBase.TrimEnd('/')}/deletion/confirm?t={Uri.EscapeDataString(token)}";
-            if (await mailer.SendAsync(cmd.UserId, link, ct))
+            var (confirmation, token) = DeletionConfirmation.Create(cmd.UserId, now, DeletionConfirmation.NormalizeLanguage(cmd.Language));
+            var links = DeletionLinks.For(configuration, token);
+            if (await mailer.SendAsync(cmd.UserId, links.Confirm, links.Cancel, confirmation.Language, ct))
             {
                 db.DeletionConfirmations.Add(confirmation);
+                db.DeletionAudits.Add(DeletionAudit.Record(cmd.UserId, DeletionAudit.Events.Requested, now));
                 await db.SaveChangesAsync(ct);
                 return new IntakeDeletionResult("email", null);
             }
@@ -50,16 +50,18 @@ public sealed class IntakeDeletionHandler(
             logger.LogWarning("Deletion intake: no deliverable email for user {UserId}; using in-app confirmation", cmd.UserId);
         }
 
-        var graceUntil = StartGracePeriod(account, db, cmd.CountryCode, cmd.ReasonCode);
+        var graceUntil = StartGracePeriod(account, db, cmd.CountryCode, cmd.ReasonCode, now);
+        db.DeletionAudits.Add(DeletionAudit.Record(cmd.UserId, DeletionAudit.Events.Requested, now));
         await accountDb.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         return new IntakeDeletionResult("none", graceUntil);
     }
 
     /// <summary>Moves the account to DELETION_REQUESTED and records the deletion log.</summary>
-    internal static DateTime StartGracePeriod(UserAccount account, DeletionDbContext db, string? countryCode, string? reasonCode)
+    internal static DateTime StartGracePeriod(
+        UserAccount account, DeletionDbContext db, string? countryCode, string? reasonCode, DateTime now)
     {
-        var graceUntil = DateTime.UtcNow.AddDays(7);
+        var graceUntil = now.AddDays(7);
         account.RequestDeletion(graceUntil);
 
         var userIdHash = Jobs.DeletionPurgeJob.ComputeHash(account.Id);
@@ -72,37 +74,78 @@ public sealed class IntakeDeletionHandler(
 }
 
 /// <summary>Redeems an emailed deletion-confirmation token (single use, 24h).</summary>
-public sealed class ConfirmDeletionHandler(DeletionDbContext db, AccountDbContext accountDb)
-    : IRequestHandler<ConfirmDeletionCommand, DeletionConfirmOutcome>
+public sealed class ConfirmDeletionHandler(DeletionDbContext db, AccountDbContext accountDb, TimeProvider time)
+    : IRequestHandler<ConfirmDeletionCommand, ConfirmDeletionResult>
 {
-    public async Task<DeletionConfirmOutcome> Handle(ConfirmDeletionCommand cmd, CancellationToken ct)
+    public async Task<ConfirmDeletionResult> Handle(ConfirmDeletionCommand cmd, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(cmd.Token)) return DeletionConfirmOutcome.Invalid;
-        var hash = DeletionConfirmation.HashToken(cmd.Token);
-        var confirmation = await db.DeletionConfirmations.FirstOrDefaultAsync(c => c.TokenHash == hash, ct);
-        if (confirmation is null || confirmation.UsedAt is not null) return DeletionConfirmOutcome.Invalid;
-
-        var now = DateTime.UtcNow;
-        if (confirmation.IsExpired(now)) return DeletionConfirmOutcome.Expired;
+        var now = time.GetUtcNow().UtcDateTime;
+        var (confirmation, outcome) = await DeletionLinkTokens.RedeemableAsync(db, cmd.Token, now, ct);
+        if (confirmation is null) return new ConfirmDeletionResult(outcome);
 
         confirmation.MarkUsed(now);
         var account = await accountDb.UserAccounts.FindAsync([confirmation.UserId], ct);
         if (account is null)
         {
             await db.SaveChangesAsync(ct);
-            return DeletionConfirmOutcome.Invalid;
+            return new ConfirmDeletionResult(DeletionConfirmOutcome.Invalid);
         }
 
         if (account.DeletionState != DeletionState.DELETION_REQUESTED)
-            IntakeDeletionHandler.StartGracePeriod(account, db, null, null);
+            IntakeDeletionHandler.StartGracePeriod(account, db, null, null, now);
+        db.DeletionAudits.Add(DeletionAudit.Record(account.Id, DeletionAudit.Events.Confirmed, now));
 
         await accountDb.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
-        return DeletionConfirmOutcome.Confirmed;
+        return new ConfirmDeletionResult(DeletionConfirmOutcome.Confirmed, account.DeletionGraceUntil);
     }
 }
 
-public sealed class CancelDeletionHandler(AccountDbContext accountDb)
+/// <summary>
+/// The email's "Didn't request this?" link: drops the unconfirmed request, so
+/// the token no longer confirms anything.
+/// </summary>
+public sealed class CancelDeletionByLinkHandler(DeletionDbContext db, TimeProvider time)
+    : IRequestHandler<CancelDeletionByLinkCommand, DeletionLinkCancelOutcome>
+{
+    public async Task<DeletionLinkCancelOutcome> Handle(CancelDeletionByLinkCommand cmd, CancellationToken ct)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var (confirmation, outcome) = await DeletionLinkTokens.RedeemableAsync(db, cmd.Token, now, ct);
+        if (confirmation is null)
+            return outcome == DeletionConfirmOutcome.Expired ? DeletionLinkCancelOutcome.Expired : DeletionLinkCancelOutcome.Invalid;
+
+        db.DeletionConfirmations.Remove(confirmation);
+        db.DeletionAudits.Add(DeletionAudit.Record(confirmation.UserId, DeletionAudit.Events.Cancelled, now));
+        await db.SaveChangesAsync(ct);
+        return DeletionLinkCancelOutcome.Cancelled;
+    }
+}
+
+/// <summary>Looks up an emailed link token; an expired one is audited and dropped.</summary>
+internal static class DeletionLinkTokens
+{
+    public static async Task<(DeletionConfirmation? Confirmation, DeletionConfirmOutcome Outcome)> RedeemableAsync(
+        DeletionDbContext db, string token, DateTime now, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return (null, DeletionConfirmOutcome.Invalid);
+        var hash = DeletionConfirmation.HashToken(token);
+        var confirmation = await db.DeletionConfirmations.FirstOrDefaultAsync(c => c.TokenHash == hash, ct);
+        if (confirmation is null || confirmation.UsedAt is not null) return (null, DeletionConfirmOutcome.Invalid);
+
+        if (confirmation.IsExpired(now))
+        {
+            db.DeletionConfirmations.Remove(confirmation);
+            db.DeletionAudits.Add(DeletionAudit.Record(confirmation.UserId, DeletionAudit.Events.Expired, now));
+            await db.SaveChangesAsync(ct);
+            return (null, DeletionConfirmOutcome.Expired);
+        }
+
+        return (confirmation, DeletionConfirmOutcome.Confirmed);
+    }
+}
+
+public sealed class CancelDeletionHandler(AccountDbContext accountDb, DeletionDbContext db, TimeProvider time)
     : IRequestHandler<CancelDeletionCommand>
 {
     public async Task Handle(CancelDeletionCommand cmd, CancellationToken ct)
@@ -113,11 +156,14 @@ public sealed class CancelDeletionHandler(AccountDbContext accountDb)
         if (account.DeletionState != DeletionState.DELETION_REQUESTED)
             throw new InvalidOperationException("Account is not pending deletion");
 
-        if (account.DeletionGraceUntil < DateTime.UtcNow)
+        var now = time.GetUtcNow().UtcDateTime;
+        if (account.DeletionGraceUntil < now)
             throw new InvalidOperationException("Grace period has expired");
 
         account.CancelDeletion();
+        db.DeletionAudits.Add(DeletionAudit.Record(cmd.UserId, DeletionAudit.Events.Cancelled, now));
         await accountDb.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
     }
 }
 
@@ -143,6 +189,7 @@ public sealed class DeleteAccountImmediatelyHandler(
         var userIdHash = Jobs.DeletionPurgeJob.ComputeHash(cmd.UserId);
         if (!await db.DeletionLogs.AnyAsync(l => l.UserIdHash == userIdHash, ct))
             db.DeletionLogs.Add(DeletionLog.Create(userIdHash, account.CountryCode ?? string.Empty, null));
+        db.DeletionAudits.Add(DeletionAudit.Record(cmd.UserId, DeletionAudit.Events.Requested, now));
 
         await accountDb.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);

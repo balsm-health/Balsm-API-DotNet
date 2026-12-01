@@ -4,6 +4,7 @@ using Balsm.Infrastructure.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Balsm.Deletion.Infrastructure;
 
@@ -26,6 +27,8 @@ public static class DependencyInjection
         services.AddScoped(sp => new Services.AccountPurger(
             sp, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Services.AccountPurger>>()));
         services.AddScoped<Services.IDeletionConfirmationMailer, Services.DeletionConfirmationMailer>();
+        services.AddScoped<Services.DeletionStatusReader>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddHostedService<DeletionPurgeJob>();
 
         return services;

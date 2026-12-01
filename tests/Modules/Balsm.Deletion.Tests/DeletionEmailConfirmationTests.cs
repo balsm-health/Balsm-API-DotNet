@@ -35,7 +35,8 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
             Substitute.For<IDomainEventDispatcher>());
         _accountDb.Database.EnsureCreated();
         _deletionDb.Database.EnsureCreated();
-        _mailer.SendAsync(Arg.Any<Guid>(), Arg.Do<string>(l => _sentLink = l), Arg.Any<CancellationToken>()).Returns(true);
+        _mailer.SendAsync(Arg.Any<Guid>(), Arg.Do<string>(l => _sentLink = l), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(true);
     }
 
     private static SqliteConnection Open()
@@ -69,14 +70,14 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
     }
 
     private Task<IntakeDeletionResult> IntakeAsync(Guid userId, bool confirmByEmail = true) =>
-        new IntakeDeletionHandler(_deletionDb, _accountDb, _mailer, Config(confirmByEmail), NullLogger<IntakeDeletionHandler>.Instance)
+        new IntakeDeletionHandler(_deletionDb, _accountDb, _mailer, Config(confirmByEmail), TimeProvider.System, NullLogger<IntakeDeletionHandler>.Instance)
             .Handle(new IntakeDeletionCommand(userId, null, null), CancellationToken.None);
 
-    private Task<DeletionConfirmOutcome> ConfirmAsync(string token) =>
-        new ConfirmDeletionHandler(_deletionDb, _accountDb)
-            .Handle(new ConfirmDeletionCommand(token), CancellationToken.None);
+    private async Task<DeletionConfirmOutcome> ConfirmAsync(string token) =>
+        (await new ConfirmDeletionHandler(_deletionDb, _accountDb, TimeProvider.System)
+            .Handle(new ConfirmDeletionCommand(token), CancellationToken.None)).Outcome;
 
-    private string Token() => Uri.UnescapeDataString(_sentLink!.Split("t=")[1]);
+    private string Token() => Uri.UnescapeDataString(_sentLink!.Split("token=")[1]);
 
     [Fact]
     public async Task Intake_FlagOff_StartsGracePeriodWithoutEmail()
@@ -86,7 +87,7 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
         var result = await IntakeAsync(account.Id, confirmByEmail: false);
 
         (result.Confirmation, account.DeletionState).Should().Be(("none", DeletionState.DELETION_REQUESTED));
-        await _mailer.DidNotReceiveWithAnyArgs().SendAsync(default, default!, default);
+        await _mailer.DidNotReceiveWithAnyArgs().SendAsync(default, default!, default!, default!, default);
     }
 
     [Fact]
@@ -99,7 +100,9 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
         (result.Confirmation, result.GraceUntil, account.DeletionState)
             .Should().Be(("email", (DateTime?)null, DeletionState.ACTIVE));
         await _mailer.Received(1).SendAsync(account.Id,
-            Arg.Is<string>(l => l.StartsWith("https://api.example.test/deletion/confirm?t=")), Arg.Any<CancellationToken>());
+            Arg.Is<string>(l => l.StartsWith("https://api.example.test/deletion/confirm?token=")),
+            Arg.Is<string>(l => l.StartsWith("https://api.example.test/deletion/cancel?token=")),
+            "en", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -129,7 +132,7 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
     public async Task Intake_FlagOnNoEmail_FallsBackToInAppConfirmation()
     {
         var account = await SeedAsync();
-        _mailer.SendAsync(account.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
+        _mailer.SendAsync(account.Id, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
 
         var result = await IntakeAsync(account.Id);
 
