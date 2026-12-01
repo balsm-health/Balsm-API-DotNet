@@ -495,6 +495,115 @@ collection:
         send: true
         store: true
       rebuildPath: true
+- name: Sign-in methods
+  meta:
+    id: fld_auth_account_identities
+    created: 1764460800000
+    modified: 1764460800000
+    sortKey: -4000
+  children:
+  - url: '{{ _.base_url }}/account/identities'
+    name: GET /account/identities
+    description: "Requires an authenticated Balsm user. Response 200: {\"data\":{\"identities\":[{\"provider\":\"email\",\"email\":\"jane.doe@example.com\",\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":false},{\"provider\":\"google\",\"email\":null,\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true}]}}."
+    meta:
+      id: req_account_identities_list
+      created: 1764460800000
+      modified: 1764460800000
+      sortKey: -1000
+    method: GET
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/google'
+    name: POST /account/identities/google
+    description: "Requires an authenticated Balsm user. Same 200 body as GET. 401 not signed in; 422 {\"error\":{\"code\":\"InvalidProviderToken\"}} invalid ID token; 404 Google not configured; 409 {\"error\":{\"code\":\"IdentityInUse\"}} or ProviderAlreadyLinked; 429 rate limited."
+    meta:
+      id: req_account_identities_google
+      created: 1764460800000
+      modified: 1764460800000
+      sortKey: -2000
+    method: POST
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000002
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"id_token\": \"google-id-token-placeholder\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/apple'
+    name: POST /account/identities/apple
+    description: "Requires an authenticated Balsm user. nonce is the raw nonce (its SHA-256 hex is in the token). Same responses as Google; a wrong nonce is also 422 InvalidProviderToken."
+    meta:
+      id: req_account_identities_apple
+      created: 1764460800000
+      modified: 1764460800000
+      sortKey: -3000
+    method: POST
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000002
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"id_token\": \"apple-id-token-placeholder\",\n  \"authorization_code\": \"apple-authorization-code-placeholder\",\n  \"nonce\": \"raw-nonce-placeholder\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/apple'
+    name: DELETE /account/identities/apple
+    description: "Requires an authenticated Balsm user. Provider is apple or google; Apple is revoked first. Same 200 body as GET. 404 {\"error\":{\"code\":\"IdentityNotLinked\"}}; 409 {\"error\":{\"code\":\"LastSignInMethod\"}}."
+    meta:
+      id: req_account_identities_delete
+      created: 1764460800000
+      modified: 1764460800000
+      sortKey: -4000
+    method: DELETE
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
 cookieJar:
   name: Default Jar
   meta:

@@ -170,6 +170,10 @@ namespace Balsm.Auth.Infrastructure.Migrations
                     b.HasIndex("Provider", "ProviderSubject")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique()
+                        .HasFilter("provider <> 'email'");
+
                     b.ToTable("user_identities", "public", t =>
                         {
                             t.HasCheckConstraint("CK_user_identities_provider", "provider IN ('email','google','apple')");

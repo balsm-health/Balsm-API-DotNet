@@ -28,6 +28,58 @@
         ],
         "type": "object"
       },
+      "AccountIdentitiesData": {
+        "properties": {
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/AccountIdentityDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "identities"
+        ],
+        "type": "object"
+      },
+      "AccountIdentitiesResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountIdentitiesData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "AccountIdentityDto": {
+        "properties": {
+          "can_disconnect": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "email",
+          "linked_at",
+          "can_disconnect"
+        ],
+        "type": "object"
+      },
       "AppleServerNotificationRequest": {
         "properties": {
           "payload": {
@@ -179,6 +231,32 @@
         ],
         "type": "object"
       },
+      "IdentityError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "IdentityErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/IdentityError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
       "IntakeRequest": {
         "properties": {
           "country_code": {
@@ -194,6 +272,46 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "LinkAppleIdentityRequest": {
+        "properties": {
+          "authorization_code": {
+            "description": "Apple authorization code",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id_token": {
+            "description": "Apple identity token",
+            "type": "string"
+          },
+          "nonce": {
+            "description": "Raw nonce; SHA-256 hex must match the token's nonce",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id_token",
+          "authorization_code",
+          "nonce"
+        ],
+        "type": "object"
+      },
+      "LinkGoogleIdentityRequest": {
+        "properties": {
+          "id_token": {
+            "description": "Google ID token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_token"
+        ],
         "type": "object"
       },
       "MintRequest": {
@@ -1005,6 +1123,294 @@
         "summary": "Account module liveness probe",
         "tags": [
           "Health"
+        ]
+      }
+    },
+    "/account/identities": {
+      "get": {
+        "description": "Returns the email, Apple and Google identities on the signed-in account, with whether each can be disconnected.",
+        "operationId": "Auth_ListAccountIdentities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentitiesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "List sign-in methods",
+        "tags": [
+          "Auth/AccountIdentities"
+        ]
+      }
+    },
+    "/account/identities/apple": {
+      "post": {
+        "description": "Links the Apple account in the ID token to the signed-in user. Same conflicts as Connect Google; 422 InvalidProviderToken for an invalid ID token or nonce.",
+        "operationId": "Auth_LinkAppleIdentity",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkAppleIdentityRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkAppleIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentitiesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Connect Apple",
+        "tags": [
+          "Auth/AccountIdentities"
+        ]
+      }
+    },
+    "/account/identities/google": {
+      "post": {
+        "description": "Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected; 422 InvalidProviderToken when the ID token fails validation.",
+        "operationId": "Auth_LinkGoogleIdentity",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkGoogleIdentityRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkGoogleIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentitiesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Connect Google",
+        "tags": [
+          "Auth/AccountIdentities"
+        ]
+      }
+    },
+    "/account/identities/{provider}": {
+      "delete": {
+        "description": "Removes the user's Apple or Google identity. 404 when not connected; 409 LastSignInMethod when it is the only way left to sign in.",
+        "operationId": "Auth_UnlinkIdentity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentitiesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Disconnect Apple or Google",
+        "tags": [
+          "Auth/AccountIdentities"
         ]
       }
     },
@@ -3688,6 +4094,9 @@
     },
     {
       "name": "Account"
+    },
+    {
+      "name": "Auth/AccountIdentities"
     },
     {
       "name": "Auth"
