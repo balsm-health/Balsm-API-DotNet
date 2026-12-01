@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Balsm.Auth.Application.Commands;
 using Balsm.SharedKernel.Contracts;
 using Balsm.Auth.Domain.Entities;
@@ -31,7 +29,7 @@ public sealed class ExchangeAppleTokenHandler(
 
         var payload = await appleOidc.ValidateAsync(cmd.IdToken, ct)
             ?? throw new UnauthorizedAccessException("Apple ID token validation failed");
-        if (!NonceMatches(cmd.Nonce, payload.Nonce))
+        if (!AppleOidcValidator.NonceMatches(cmd.Nonce, payload.Nonce))
             throw new UnauthorizedAccessException("Apple ID token nonce mismatch");
 
         // Keyed on `sub`. Apple sends the email only sometimes (reliably on the
@@ -74,16 +72,6 @@ public sealed class ExchangeAppleTokenHandler(
         await authDb.SaveChangesAsync(ct);
 
         return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
-    }
-
-    // The app gives Apple sha256(raw nonce) and sends us the raw value; Apple
-    // echoes the hash in the token, binding the token to this request.
-    private static bool NonceMatches(string? rawNonce, string? tokenNonce)
-    {
-        if (string.IsNullOrWhiteSpace(rawNonce) || tokenNonce is null) return false;
-        var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawNonce))).ToLowerInvariant();
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(tokenNonce));
     }
 
     // Best effort: the token only serves revocation at account deletion, so

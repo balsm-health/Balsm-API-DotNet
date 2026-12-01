@@ -74,6 +74,20 @@ public class AppleOidcValidator(
         }
     }
 
+    /// <summary>
+    /// The app gives Apple sha256(raw nonce) and sends us the raw value; Apple
+    /// echoes the hash in the token, binding the token to this request.
+    /// Compared in constant time.
+    /// </summary>
+    public static bool NonceMatches(string? rawNonce, string? tokenNonce)
+    {
+        if (string.IsNullOrWhiteSpace(rawNonce) || tokenNonce is null) return false;
+        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(rawNonce))).ToLowerInvariant();
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(expected), System.Text.Encoding.UTF8.GetBytes(tokenNonce));
+    }
+
     private static bool IsTrue(string? claim) => bool.TryParse(claim, out var value) && value;
 
     /// <summary>
