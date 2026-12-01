@@ -26,7 +26,16 @@ internal static class AppleIdentitySupport
         AppleTokenClient appleTokens, AppleRefreshTokenCipher cipher, ILogger logger,
         UserIdentity identity, string? code, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(code) || !appleTokens.IsConfigured) return;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            logger.LogInformation("Apple refresh token not requested for user {UserId}: no authorization code", identity.UserId);
+            return;
+        }
+        if (!appleTokens.IsConfigured)
+        {
+            logger.LogWarning("Apple refresh token not requested for user {UserId}: Apple key not configured (Apple:TeamId/ClientId/KeyId/PrivateKey)", identity.UserId);
+            return;
+        }
         try
         {
             var refreshToken = await appleTokens.ExchangeCodeAsync(code, ct).ConfigureAwait(false);
