@@ -126,7 +126,22 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 
 ## Account-deletion email confirmation (production)
 
-With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the 7-day grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?t=…`, a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
+With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the 7-day grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?token=…` (`t` is still accepted), a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
 
 - **Production:** on. `deploy-production.yml` sends `DELETION_CONFIRM_BY_EMAIL` from the Actions variable `PROD_DELETION_CONFIRM_BY_EMAIL`, defaulting to `true`.
 - **Staging / local dev:** off (`docker-compose.yml` and `bootstrap-staging-env.sh` default to `false`). Set the staging variable `DELETION_CONFIRM_BY_EMAIL=true` to try it there.
+- **Boot check:** with `Deletion:ConfirmByEmail` on, the API refuses to start unless `Resend:ApiKey` is set (production reads `PROD_RESEND_API_KEY`, falling back to `RESEND_API_KEY`). Without it no link would ever arrive.
+
+The email is in English or Arabic (right-to-left), from the intake request's `Accept-Language`; the language is stored on the request so a resend matches. It also carries a "Didn't request this?" section: ignoring it is safe (the link expires in 24 h), a cancel link (`GET /deletion/cancel?token=…`, whose button POSTs the token and drops the request), and advice to change the password.
+
+The app reads `GET /account/deletion/status` (`none` | `awaiting_email_confirmation` with a masked address | `scheduled`), can `POST /account/deletion/resend` (new token, old link 410, 3 per hour per user) and `POST /account/deletion/cancel-pending`. `POST /deletion/confirm` answers JSON when the request sends or accepts `application/json`, for the app's universal-link handler.
+
+Every step is written to `deletion_audit` (user id, event, time: `requested`, `resent`, `cancelled`, `confirmed`, `expired`), never an address.
+
+### Re-authentication
+
+`POST /deletion/intake` and `POST /deletion/immediate` (all environments) require proof of a recent sign-in in `reauth`: `password` for an email identity with a password, `apple` (ID token + raw nonce) or `google` (ID token), whose `sub` must be one of the account's own identities. Accounts with nothing to re-enter (device-only, or email with no password set) are exempt. Failures answer 403 `ReauthRequired` / `ReauthFailed`; after 5 failures in 15 minutes per user, 429. Apple and Google re-auth use the same `Apple:ClientId` / `Google:ClientId` as sign-in; nothing new to configure.
+
+### Universal / app links
+
+This API host does not serve `/.well-known/apple-app-site-association` or `/.well-known/assetlinks.json`, so the emailed `https://<api host>/deletion/confirm|cancel?token=…` links open the web pages. For the app to open them, those files must be served from the API host with the `/deletion/*` paths.

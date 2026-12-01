@@ -16,3 +16,12 @@ Account-deletion lifecycle module: the compliance-driven deletion state machine 
 Publishes `AccountDeletionConfirmed` (triggers immediate on-device PHI wipe in Personal Health) and `AccountPurged`.
 
 Layers: `Api` → `Application` → `Domain` → `Infrastructure` (+ SQLite migrations).
+
+## Request lifecycle (API)
+
+- `POST /deletion/intake` — re-authentication (`reauth`) unless device-only; with `Deletion:ConfirmByEmail` emails an en/ar confirm + cancel link, otherwise starts the 7-day grace period.
+- `GET /account/deletion/status`, `POST /account/deletion/resend`, `POST /account/deletion/cancel-pending` — the app's view of a request awaiting email confirmation.
+- `GET|POST /deletion/confirm?token=` / `GET|POST /deletion/cancel?token=` — anonymous link endpoints (HTML, or JSON for the app).
+- `POST /deletion/cancel` (signed in) — cancel during the grace period.
+- `deletion_audit` — requested / resent / cancelled / confirmed / expired per user id; no PII.
+
