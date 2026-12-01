@@ -19,7 +19,7 @@ public sealed class ResetPasswordHandler(
 {
     public async Task Handle(ResetPasswordCommand cmd, CancellationToken ct)
     {
-        if (cmd.NewPassword.Length < 8)
+        if (!Balsm.Auth.Domain.PasswordPolicy.IsAcceptable(cmd.NewPassword))
             throw new ArgumentException("Password must be at least 8 characters.");
 
         var email = cmd.Email.Trim().ToLowerInvariant();

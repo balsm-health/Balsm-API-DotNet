@@ -34,8 +34,16 @@ public sealed class OtpEmailTests
         message.Subject.Should().NotBeNullOrWhiteSpace();
         message.Html.Should().NotContain("{{", "every placeholder must be filled");
         message.Html.Should().Contain(">482 913<", "the code is shown in two groups of three");
-        // The link is written into an attribute, so its & must be escaped.
-        message.Html.Should().Contain("href=\"https://api.example.test/auth/otp/link?t=abc_DEF-123&amp;p=reset\"");
+        if (OtpEmail.IsCodeOnly(kind))
+        {
+            message.Html.Should().NotContain("otp/link", "a code-only email carries no link");
+        }
+        else
+        {
+            // The link is written into an attribute, so its & must be escaped.
+            message.Html.Should().Contain("href=\"https://api.example.test/auth/otp/link?t=abc_DEF-123&amp;p=reset\"");
+        }
+        message.Html.Should().NotContain("LINK_START").And.NotContain("LINK_END");
         message.Html.Should().Contain($"cid:{OtpEmail.LogoContentId}");
         message.Html.Should().NotContain("data:image", "Gmail drops data: images");
         message.Html.Should().Contain(lang == "ar" ? "dir=\"rtl\"" : "dir=\"ltr\"");
@@ -50,6 +58,19 @@ public sealed class OtpEmailTests
         Html(OtpEmailKind.ResetPassword).Should().Contain("Reset your password").And.NotContain("Sign in with one tap");
         Html(OtpEmailKind.DeleteAccount).Should().Contain("delete your Balsm.health account")
             .And.Contain("Nothing is deleted until you confirm");
+    }
+
+    [Fact]
+    public void Adding_an_email_sends_the_code_alone()
+    {
+        var en = OtpEmail.Render(Layout("en"), OtpEmailKind.AddEmail, "en", "482913", Link, 10, 2026).Html;
+        var ar = OtpEmail.Render(Layout("ar"), OtpEmailKind.AddEmail, "ar", "482913", Link, 10, 2026).Html;
+
+        // Its code adds a sign-in method to a signed-in account; a sign-in link
+        // would instead sign in, or create a second account, with this address.
+        en.Should().Contain("Add this email").And.NotContain("href=\"https://api.example.test");
+        ar.Should().NotContain("href=\"https://api.example.test");
+        OtpEmail.IsCodeOnly(OtpEmailKind.SignIn).Should().BeFalse();
     }
 
     [Fact]

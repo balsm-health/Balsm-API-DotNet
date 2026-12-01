@@ -12,7 +12,8 @@ using Microsoft.Extensions.Logging;
 namespace Balsm.Auth.Infrastructure.Handlers;
 
 /// <summary>
-/// The signed-in user's sign-in methods: list, connect Apple/Google, disconnect.
+/// The signed-in user's sign-in methods: list, connect Apple/Google, disconnect
+/// any of them but the last. Adding email + password is <see cref="EmailIdentityLinkHandler"/>.
 /// Identities link by provider <c>sub</c> only, never by email, and an identity
 /// owned by another account is refused rather than merged.
 /// </summary>
@@ -32,7 +33,7 @@ public sealed class AccountIdentityHandler(
     private const string Apple = "apple";
 
     public Task<IReadOnlyList<AccountIdentityDto>> Handle(ListAccountIdentitiesQuery query, CancellationToken ct) =>
-        ListAsync(query.UserId, ct);
+        IdentityStore.ListAsync(authDb, query.UserId, ct);
 
     public async Task<Result<IReadOnlyList<AccountIdentityDto>>> Handle(LinkGoogleIdentityCommand cmd, CancellationToken ct)
     {
@@ -69,7 +70,7 @@ public sealed class AccountIdentityHandler(
     public async Task<Result<IReadOnlyList<AccountIdentityDto>>> Handle(UnlinkIdentityCommand cmd, CancellationToken ct)
     {
         var provider = cmd.Provider.Trim().ToLowerInvariant();
-        if (provider is not (Google or Apple)) return Fail(AuthErrors.IdentityNotLinked);
+        if (provider is not (Google or Apple or UserIdentity.EmailProvider)) return Fail(AuthErrors.IdentityNotLinked);
 
         // Serialised per user so two concurrent disconnects cannot both pass
         // the last-method check: the count is re-read under a row lock
@@ -77,7 +78,7 @@ public sealed class AccountIdentityHandler(
         var outcome = await authDb.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await authDb.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var identities = await LockIdentitiesAsync(cmd.UserId, ct).ConfigureAwait(false);
+            var identities = await IdentityStore.LockIdentitiesAsync(authDb, cmd.UserId, ct).ConfigureAwait(false);
             var identity = identities.FirstOrDefault(i => i.Provider == provider);
             if (identity is null) return (Error: AuthErrors.IdentityNotLinked, Blob: (byte[]?)null);
             if (identities.Count == 1) return (Error: AuthErrors.LastSignInMethod, Blob: null);
@@ -93,15 +94,8 @@ public sealed class AccountIdentityHandler(
 
         // After commit, so no lock is held across Apple's network call.
         if (provider == Apple) await RevokeAppleGrantAsync(cmd.UserId, outcome.Blob, ct).ConfigureAwait(false);
-        return Result.Success(await ListAsync(cmd.UserId, ct).ConfigureAwait(false));
+        return Result.Success(await IdentityStore.ListAsync(authDb, cmd.UserId, ct).ConfigureAwait(false));
     }
-
-    private Task<List<UserIdentity>> LockIdentitiesAsync(Guid userId, CancellationToken ct) =>
-        authDb.Database.IsNpgsql()
-            ? authDb.UserIdentities
-                .FromSqlInterpolated($"SELECT * FROM public.user_identities WHERE user_id = {userId} FOR UPDATE")
-                .ToListAsync(ct)
-            : authDb.UserIdentities.Where(i => i.UserId == userId).ToListAsync(ct);
 
     /// Saves a link; a concurrent request that won the unique index is
     /// re-read and answered like the sequential case.
@@ -127,7 +121,7 @@ public sealed class AccountIdentityHandler(
                 return Fail(AuthErrors.ProviderAlreadyLinked);
             }
         }
-        return Result.Success(await ListAsync(userId, ct).ConfigureAwait(false));
+        return Result.Success(await IdentityStore.ListAsync(authDb, userId, ct).ConfigureAwait(false));
     }
 
     /// The identity for <paramref name="subject"/>, created for the user when new;
@@ -179,21 +173,4 @@ public sealed class AccountIdentityHandler(
 
     private static Result<IReadOnlyList<AccountIdentityDto>> Fail(Error error) =>
         Result.Failure<IReadOnlyList<AccountIdentityDto>>(error);
-
-    private async Task<IReadOnlyList<AccountIdentityDto>> ListAsync(Guid userId, CancellationToken ct)
-    {
-        var identities = await authDb.UserIdentities.AsNoTracking()
-            .Where(i => i.UserId == userId)
-            .ToListAsync(ct).ConfigureAwait(false);
-        var canDisconnectSocial = identities.Count > 1;
-        return identities
-            .OrderBy(i => i.Provider == UserIdentity.EmailProvider ? 0 : 1)
-            .ThenBy(i => i.CreatedAt)
-            .Select(i => new AccountIdentityDto(
-                i.Provider,
-                i.EmailNormalized,
-                DateTime.SpecifyKind(i.CreatedAt, DateTimeKind.Utc),
-                i.Provider != UserIdentity.EmailProvider && canDisconnectSocial))
-            .ToList();
-    }
 }

@@ -121,7 +121,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
             var result = await mediator.Send(
                 new ExchangeAppleTokenCommand(
                     req.IdToken, req.DeviceId, req.DeviceLabel, req.CountryCode, req.AuthorizationCode, req.Nonce,
-                    AllowNewAccounts: SocialSignInEnabled), ct);
+                    AllowNewAccounts: SocialSignInEnabled, GivenName: req.GivenName, FamilyName: req.FamilyName), ct);
             return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser } });
         }
         catch (GeofenceDeniedException)
@@ -402,6 +402,9 @@ public sealed record RequestOtpRequest(
 /// Google ignores both. <c>CountryCode</c>
 /// is optional in the schema so an omitted key reaches the action's own
 /// CountryCodeRequired check (400) instead of MVC's generic implicit-required 400.
+/// Apple only: <c>GivenName</c> / <c>FamilyName</c> are the name Apple gives the app on
+/// the first authorization (it is not in the ID token); saved to the profile when the
+/// sign-in creates the account. Google's name comes from its ID token instead.
 /// </summary>
 public sealed record OidcRequest(
     string IdToken,
@@ -409,7 +412,11 @@ public sealed record OidcRequest(
     string DeviceLabel,
     string? CountryCode = null,
     string? AuthorizationCode = null,
-    string? Nonce = null);
+    string? Nonce = null,
+    [property: Description("Apple only: given name from the first authorization; saved for a new account")]
+    string? GivenName = null,
+    [property: Description("Apple only: family name from the first authorization; saved for a new account")]
+    string? FamilyName = null);
 /// <summary>Body Apple POSTs to <c>/auth/apple/notifications</c>.</summary>
 /// <param name="Payload">Apple-signed JWT whose <c>events</c> claim describes the event. Never logged.</param>
 public sealed record AppleServerNotificationRequest(string? Payload);

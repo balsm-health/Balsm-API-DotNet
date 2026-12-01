@@ -30,6 +30,23 @@ public static class AuthErrors
     public static readonly Error IdentityNotLinked =
         new("IdentityNotLinked", "No such sign-in method is connected.");
 
+    /// <summary>The mailbox (by <see cref="ValueObjects.EmailCanonical"/>) already
+    /// signs in to another Balsm account.</summary>
+    public static readonly Error EmailInUse =
+        new("EmailInUse", "This email already belongs to another Balsm account.");
+
+    /// <summary>The address is not a usable email address.</summary>
+    public static readonly Error InvalidEmail =
+        new("InvalidEmail", "Enter a valid email address.");
+
+    /// <summary>The emailed code is wrong, expired, already used, or out of tries.</summary>
+    public static readonly Error InvalidCode =
+        new("InvalidCode", "The code is wrong or has expired.");
+
+    /// <summary>The password does not meet <see cref="PasswordPolicy"/>.</summary>
+    public static readonly Error WeakPassword =
+        new("WeakPassword", "Password must be at least 8 characters.");
+
     /// <summary>The Apple/Google ID token failed validation (signature, audience,
     /// expiry or Apple nonce) on a link request.</summary>
     public static readonly Error InvalidProviderToken =

@@ -351,6 +351,9 @@ collection:
       exchanges it for an Apple refresh token, stored encrypted for revocation
       at account deletion, and a failed exchange does not fail sign-in. Rate limited to 20 requests per 10 minutes
       per IP (429 RateLimitExceeded + Retry-After), counted even while disabled.
+      given_name / family_name are optional: the name Apple gives the app on the
+      first authorization only, saved to the profile when this sign-in creates
+      the account (never over a name already set).
     meta:
       id: req_auth_apple
       created: 1735689600000
@@ -364,7 +367,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"id_token\": \"apple-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\",\n  \"authorization_code\": \"apple-authorization-code-placeholder\",\n  \"nonce\": \"apple-raw-nonce-placeholder\"\n}\n"
+      text: "{\n  \"id_token\": \"apple-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\",\n  \"authorization_code\": \"apple-authorization-code-placeholder\",\n  \"nonce\": \"apple-raw-nonce-placeholder\",\n  \"given_name\": \"Jane\",\n  \"family_name\": \"Doe\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -504,7 +507,7 @@ collection:
   children:
   - url: '{{ _.base_url }}/account/identities'
     name: GET /account/identities
-    description: "Requires an authenticated Balsm user. Response 200: {\"data\":{\"identities\":[{\"provider\":\"email\",\"email\":\"jane.doe@example.com\",\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":false},{\"provider\":\"google\",\"email\":null,\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true}]}}."
+    description: "Requires an authenticated Balsm user. Response 200: {\"data\":{\"identities\":[{\"provider\":\"email\",\"email\":\"jane.doe@example.com\",\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true},{\"provider\":\"google\",\"email\":null,\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true}]}}."
     meta:
       id: req_account_identities_list
       created: 1764460800000
@@ -582,9 +585,96 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/email/start'
+    name: POST /account/identities/email/start
+    description: "Requires an authenticated Balsm user. Emails a six-digit code (no sign-in link) to add email + password. Response 200: {\"data\":{\"expires_in_seconds\":600}}. 400 {\"error\":{\"code\":\"InvalidEmail\"}}; 409 {\"error\":{\"code\":\"EmailInUse\"}} when the mailbox (Gmail dots, case, +tag ignored) belongs to another account, or ProviderAlreadyLinked when the user already has email; 423 AccountLocked; 429 RateLimitExceeded + Retry-After."
+    meta:
+      id: req_account_identities_email_start
+      created: 1764547200000
+      modified: 1764547200000
+      sortKey: -3500
+    method: POST
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000002
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"email\": \"jane.doe@example.com\",\n  \"language\": \"en\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/email/complete'
+    name: POST /account/identities/email/complete
+    description: "Requires an authenticated Balsm user. Redeems the emailed code and adds the email identity with the password (at least 8 characters). Same 200 body as GET. 400 {\"error\":{\"code\":\"WeakPassword\"}} or InvalidEmail; 422 {\"error\":{\"code\":\"InvalidCode\"}}; 409 EmailInUse or ProviderAlreadyLinked; 423 AccountLocked + Retry-After after too many wrong codes; 429 rate limited."
+    meta:
+      id: req_account_identities_email_complete
+      created: 1764547200000
+      modified: 1764547200000
+      sortKey: -3750
+    method: POST
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000003
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"email\": \"jane.doe@example.com\",\n  \"code\": \"123456\",\n  \"password\": \"synthetic-password-1\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/identities/email/complete'
+    name: POST /account/identities/email/complete (weak password)
+    description: "Negative case: a password under 8 characters is refused before the code is checked (no try spent). Response 400 {\"error\":{\"code\":\"WeakPassword\",\"message\":\"Password must be at least 8 characters.\"}}."
+    meta:
+      id: req_account_identities_email_complete_weak
+      created: 1764547200000
+      modified: 1764547200000
+      sortKey: -3875
+    method: POST
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000004
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"email\": \"jane.doe@example.com\",\n  \"code\": \"123456\",\n  \"password\": \"short\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
   - url: '{{ _.base_url }}/account/identities/apple'
     name: DELETE /account/identities/apple
-    description: "Requires an authenticated Balsm user. Provider is apple or google; Apple is revoked first. Same 200 body as GET. 404 {\"error\":{\"code\":\"IdentityNotLinked\"}}; 409 {\"error\":{\"code\":\"LastSignInMethod\"}}."
+    description: "Requires an authenticated Balsm user. Provider is email, apple or google; Apple's grant is revoked (best effort); disconnecting email drops its password. Same 200 body as GET. 404 {\"error\":{\"code\":\"IdentityNotLinked\"}}; 409 {\"error\":{\"code\":\"LastSignInMethod\"}}."
     meta:
       id: req_account_identities_delete
       created: 1764460800000

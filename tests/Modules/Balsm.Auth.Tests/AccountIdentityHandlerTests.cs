@@ -59,7 +59,7 @@ public sealed class AccountIdentityHandlerTests : IDisposable
     // ── List ──────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task List_EmailAndGoogle_ReturnsBothAndOnlySocialIsDisconnectable()
+    public async Task List_EmailAndGoogle_ReturnsBothAndBothAreDisconnectable()
     {
         await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
             UserIdentity.Create(UserId, "google", "g-1", "jane@gmail.test"));
@@ -67,7 +67,17 @@ public sealed class AccountIdentityHandlerTests : IDisposable
         var list = await Handler().Handle(new ListAccountIdentitiesQuery(UserId), CancellationToken.None);
 
         list.Select(i => (i.Provider, i.CanDisconnect)).Should()
-            .BeEquivalentTo([("email", false), ("google", true)]);
+            .BeEquivalentTo([("email", true), ("google", true)]);
+    }
+
+    [Fact]
+    public async Task List_OnlyEmail_EmailIsNotDisconnectable()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"));
+
+        var list = await Handler().Handle(new ListAccountIdentitiesQuery(UserId), CancellationToken.None);
+
+        list.Should().ContainSingle().Which.CanDisconnect.Should().BeFalse();
     }
 
     [Fact]
@@ -229,12 +239,35 @@ public sealed class AccountIdentityHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Unlink_EmailProvider_ReturnsIdentityNotLinked()
+    public async Task Unlink_EmailWithGoogleLeft_RemovesEmailIdentity()
     {
         await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
             UserIdentity.Create(UserId, "google", "g-1", null));
 
         var result = await Handler().Handle(new UnlinkIdentityCommand(UserId, "email"), CancellationToken.None);
+
+        result.Value!.Select(i => (i.Provider, i.CanDisconnect)).Should().Equal(("google", false));
+        (await _db.UserIdentities.AnyAsync(i => i.Provider == "email")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Unlink_OnlyEmail_ReturnsLastSignInMethod()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"));
+
+        var result = await Handler().Handle(new UnlinkIdentityCommand(UserId, "email"), CancellationToken.None);
+
+        result.Error.Should().Be(AuthErrors.LastSignInMethod);
+        (await _db.UserIdentities.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Unlink_UnknownProvider_ReturnsIdentityNotLinked()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
+            UserIdentity.Create(UserId, "google", "g-1", null));
+
+        var result = await Handler().Handle(new UnlinkIdentityCommand(UserId, "facebook"), CancellationToken.None);
 
         result.Error.Should().Be(AuthErrors.IdentityNotLinked);
     }

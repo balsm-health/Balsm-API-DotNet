@@ -49,6 +49,9 @@ public sealed class ExchangeAppleTokenHandler(
             if (!cmd.AllowNewAccounts) throw new SocialSignInUnavailableException();
             var provisionedId = await accountProvisioner.ProvisionAsync(cmd.CountryCode, "en", ct);
             userId = provisionedId;
+            // Only a new account takes the provider's name: it never replaces
+            // one the user chose. Apple sends it on the first authorization only, so the app passes it along.
+            await accountProvisioner.SeedNameAsync(userId, cmd.GivenName, cmd.FamilyName, ct);
 
             identity = UserIdentity.Create(userId, provider, payload.Subject, email);
             if (payload.EmailVerified && email is not null) identity.ConfirmEmail(DateTime.UtcNow);
