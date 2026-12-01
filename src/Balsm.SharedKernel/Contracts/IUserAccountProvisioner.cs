@@ -20,4 +20,10 @@ public interface IUserAccountProvisioner
     /// </summary>
     Task<Guid> ProvisionWithPreferredIdAsync(
         string countryCode, string preferredLanguage, Guid preferredId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Puts the name a sign-in provider gave at sign-up on the account's profile.
+    /// Never replaces a name already there; an unknown account is a no-op.
+    /// </summary>
+    Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default);
 }

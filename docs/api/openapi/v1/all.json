@@ -138,6 +138,37 @@
         ],
         "type": "object"
       },
+      "CompleteEmailIdentityRequest": {
+        "properties": {
+          "code": {
+            "description": "Six-digit code from the email",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "description": "Email address the code was sent to",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "password": {
+            "description": "Password to sign in with, at least 8 characters",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "code",
+          "password"
+        ],
+        "type": "object"
+      },
       "CreateBranchRequest": {
         "properties": {
           "address_line": {
@@ -228,6 +259,33 @@
           "name",
           "slug",
           "locale"
+        ],
+        "type": "object"
+      },
+      "EmailIdentityStartData": {
+        "properties": {
+          "expires_in_seconds": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expires_in_seconds"
+        ],
+        "type": "object"
+      },
+      "EmailIdentityStartResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailIdentityStartData"
+          }
+        },
+        "required": [
+          "data"
         ],
         "type": "object"
       },
@@ -366,6 +424,20 @@
           },
           "device_label": {
             "type": "string"
+          },
+          "family_name": {
+            "description": "Apple only: family name from the first authorization; saved for a new account",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "given_name": {
+            "description": "Apple only: given name from the first authorization; saved for a new account",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "id_token": {
             "type": "string"
@@ -580,6 +652,28 @@
         },
         "required": [
           "device_id"
+        ],
+        "type": "object"
+      },
+      "StartEmailIdentityRequest": {
+        "properties": {
+          "email": {
+            "description": "Email address to add",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "language": {
+            "description": "App language for the email; Accept-Language when omitted",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email"
         ],
         "type": "object"
       },
@@ -1255,6 +1349,190 @@
         ]
       }
     },
+    "/account/identities/email/complete": {
+      "post": {
+        "description": "Checks the emailed code and adds the email identity, with the password, to the signed-in account. Returns the sign-in methods. 422 InvalidCode for a wrong or expired code; 400 WeakPassword; 409 EmailInUse or ProviderAlreadyLinked.",
+        "operationId": "Auth_CompleteEmailIdentity",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailIdentityRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentitiesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Finish adding email + password",
+        "tags": [
+          "Auth/AccountIdentities"
+        ]
+      }
+    },
+    "/account/identities/email/start": {
+      "post": {
+        "description": "Sends a verification code to the email. 409 EmailInUse when the mailbox (Gmail dots, case and +tag ignored) signs in to another Balsm account; 409 ProviderAlreadyLinked when the user already has an email sign-in; 400 InvalidEmail.",
+        "operationId": "Auth_StartEmailIdentity",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailIdentityRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailIdentityStartResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Start adding email + password",
+        "tags": [
+          "Auth/AccountIdentities"
+        ]
+      }
+    },
     "/account/identities/google": {
       "post": {
         "description": "Links the Google account in the ID token to the signed-in user. 409 IdentityInUse when it belongs to another Balsm account; 409 ProviderAlreadyLinked when a different Google account is already connected; 422 InvalidProviderToken when the ID token fails validation.",
@@ -1354,7 +1632,7 @@
     },
     "/account/identities/{provider}": {
       "delete": {
-        "description": "Removes the user's Apple or Google identity. 404 when not connected; 409 LastSignInMethod when it is the only way left to sign in.",
+        "description": "Removes the user's email, Apple or Google identity. 404 when not connected; 409 LastSignInMethod when it is the only way left to sign in.",
         "operationId": "Auth_UnlinkIdentity",
         "parameters": [
           {
@@ -1408,7 +1686,7 @@
             "description": "Conflict"
           }
         },
-        "summary": "Disconnect Apple or Google",
+        "summary": "Disconnect a sign-in method",
         "tags": [
           "Auth/AccountIdentities"
         ]

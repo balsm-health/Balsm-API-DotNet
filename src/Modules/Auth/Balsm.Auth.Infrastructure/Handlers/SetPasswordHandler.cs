@@ -12,7 +12,7 @@ public sealed class SetPasswordHandler(
 {
     public async Task Handle(SetPasswordCommand cmd, CancellationToken ct)
     {
-        if (cmd.Password.Length < 8)
+        if (!Balsm.Auth.Domain.PasswordPolicy.IsAcceptable(cmd.Password))
             throw new ArgumentException("Password must be at least 8 characters.");
 
         var identity = await authDb.UserIdentities

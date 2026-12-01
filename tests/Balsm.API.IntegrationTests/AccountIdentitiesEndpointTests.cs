@@ -131,7 +131,7 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
             .PostAsJsonAsync("/account/identities/google", new { id_token = $"g-{Guid.NewGuid():N}" });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await IdentitiesAsync(response)).Should().Equal(("email", false), ("google", true));
+        (await IdentitiesAsync(response)).Should().Equal(("email", true), ("google", true));
     }
 
     [Fact]
@@ -306,6 +306,210 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
         var limited = await client.PostAsJsonAsync("/account/identities/google", new { id_token = "g-x" });
 
         limited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    // ── Email + password ──────────────────────────────────────────────────
+
+    private static async Task<string> SeedChallengeAsync(WebApplicationFactory<Program> host, string email)
+    {
+        using var scope = host.Services.CreateScope();
+        var (code, hash, _, _, expiresAt) = scope.ServiceProvider.GetRequiredService<OtpService>().Generate();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        db.OtpChallenges.Add(OtpChallenge.Create(email, hash, expiresAt));
+        await db.SaveChangesAsync();
+        return code;
+    }
+
+    [Fact]
+    public async Task PostEmailStart_NewEmail_Returns200AndSendsACode()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        await SeedAsync(host, UserIdentity.Create(userId, "apple", $"a-{Guid.NewGuid():N}", null));
+
+        var response = await ClientFor(host, userId).PostAsJsonAsync("/account/identities/email/start", new { email });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("data").GetProperty("expires_in_seconds").GetInt32().Should().Be(600);
+        using var scope = host.Services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<AuthDbContext>().OtpChallenges
+            .CountAsync(c => c.EmailNormalized == email)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PostEmailStart_GmailSpellingOfAnotherAccount_Returns409EmailInUse()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var local = $"x{Guid.NewGuid():N}";
+        await SeedAsync(host, UserIdentity.CreateEmail(Guid.NewGuid(), $"{local}@gmail.com"));
+
+        var response = await ClientFor(host, userId)
+            .PostAsJsonAsync("/account/identities/email/start", new { email = $"{local[..3]}.{local[3..]}+tag@gmail.com" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(response)).Should().Be("EmailInUse");
+    }
+
+    [Fact]
+    public async Task PostEmailStart_AlreadyHasEmail_Returns409ProviderAlreadyLinked()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.CreateEmail(userId, $"{userId:N}@example.test"));
+
+        var response = await ClientFor(host, userId)
+            .PostAsJsonAsync("/account/identities/email/start", new { email = $"new-{userId:N}@example.test" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(response)).Should().Be("ProviderAlreadyLinked");
+    }
+
+    [Fact]
+    public async Task PostEmailStart_MalformedEmail_Returns400InvalidEmail()
+    {
+        using var host = Host();
+
+        var response = await ClientFor(host, Guid.NewGuid())
+            .PostAsJsonAsync("/account/identities/email/start", new { email = "not-an-email" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).Should().Be("InvalidEmail");
+    }
+
+    [Fact]
+    public async Task PostEmailStart_FourthCodeForOneMailbox_Returns429()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        var client = ClientFor(host, userId);
+        for (var i = 0; i < 3; i++)
+            (await client.PostAsJsonAsync("/account/identities/email/start", new { email }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var limited = await client.PostAsJsonAsync("/account/identities/email/start", new { email });
+
+        limited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        limited.Headers.RetryAfter.Should().NotBeNull();
+        (await ErrorCodeAsync(limited)).Should().Be("RateLimitExceeded");
+    }
+
+    [Fact]
+    public async Task PostEmailStart_WithoutToken_Returns401()
+    {
+        using var host = Host();
+
+        var response = await host.CreateClient()
+            .PostAsJsonAsync("/account/identities/email/start", new { email = "jane@example.test" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task PostEmailComplete_RightCode_AddsEmailAndPasswordSignsIn()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        await SeedAsync(host, UserIdentity.Create(userId, "apple", $"a-{Guid.NewGuid():N}", null));
+        var code = await SeedChallengeAsync(host, email);
+
+        var response = await ClientFor(host, userId).PostAsJsonAsync("/account/identities/email/complete",
+            new { email, code, password = "correct horse" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await IdentitiesAsync(response)).Should().Equal(("email", true), ("apple", true));
+        var signIn = await host.CreateClient().PostAsJsonAsync("/auth/password/sign-in", new
+        {
+            email,
+            password = "correct horse",
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+        });
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await signIn.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("data").GetProperty("user_id").GetGuid().Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task PostEmailComplete_WrongCode_Returns422InvalidCode()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        var code = await SeedChallengeAsync(host, email);
+
+        var response = await ClientFor(host, userId).PostAsJsonAsync("/account/identities/email/complete",
+            new { email, code = code == "000000" ? "111111" : "000000", password = "correct horse" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await ErrorCodeAsync(response)).Should().Be("InvalidCode");
+        (await FindAsync(host, userId, "email")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PostEmailComplete_TooManyWrongCodes_Returns423()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        var code = await SeedChallengeAsync(host, email);
+        var wrong = code == "000000" ? "111111" : "000000";
+        var client = ClientFor(host, userId);
+        for (var i = 0; i < OtpChallenge.MaxAttempts; i++)
+            await client.PostAsJsonAsync("/account/identities/email/complete", new { email, code = wrong, password = "correct horse" });
+
+        var response = await client.PostAsJsonAsync("/account/identities/email/complete",
+            new { email, code, password = "correct horse" });
+
+        response.StatusCode.Should().Be((HttpStatusCode)423);
+        (await ErrorCodeAsync(response)).Should().Be("AccountLocked");
+    }
+
+    [Fact]
+    public async Task PostEmailComplete_ShortPassword_Returns400WeakPassword()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        var email = $"{userId:N}@example.test";
+        var code = await SeedChallengeAsync(host, email);
+
+        var response = await ClientFor(host, userId).PostAsJsonAsync("/account/identities/email/complete",
+            new { email, code, password = "short" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).Should().Be("WeakPassword");
+    }
+
+    [Fact]
+    public async Task DeleteEmail_WithAppleLeft_RemovesEmailIdentity()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.CreateEmail(userId, $"{userId:N}@example.test"),
+            UserIdentity.Create(userId, "apple", $"a-{Guid.NewGuid():N}", null));
+
+        var response = await ClientFor(host, userId).DeleteAsync("/account/identities/email");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await IdentitiesAsync(response)).Should().Equal(("apple", false));
+        (await FindAsync(host, userId, "email")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteEmail_LastMethod_Returns409LastSignInMethod()
+    {
+        using var host = Host();
+        var userId = Guid.NewGuid();
+        await SeedAsync(host, UserIdentity.CreateEmail(userId, $"{userId:N}@example.test"));
+
+        var response = await ClientFor(host, userId).DeleteAsync("/account/identities/email");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(response)).Should().Be("LastSignInMethod");
     }
 
     /// Records Apple calls instead of reaching Apple.

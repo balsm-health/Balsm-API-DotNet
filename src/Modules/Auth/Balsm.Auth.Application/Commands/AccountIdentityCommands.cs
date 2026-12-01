@@ -7,7 +7,7 @@ namespace Balsm.Auth.Application.Commands;
 /// <param name="Provider"><c>email</c>, <c>apple</c> or <c>google</c>.</param>
 /// <param name="Email">The address on the identity, if the provider shared one.</param>
 /// <param name="LinkedAt">When the identity was created (UTC).</param>
-/// <param name="CanDisconnect">False for the email identity and for the last sign-in method.</param>
+/// <param name="CanDisconnect">False only for the last sign-in method.</param>
 public sealed record AccountIdentityDto(string Provider, string? Email, DateTime LinkedAt, bool CanDisconnect);
 
 /// <summary>Lists the signed-in user's sign-in methods.</summary>
@@ -25,7 +25,25 @@ public sealed record LinkGoogleIdentityCommand(Guid UserId, string IdToken)
 public sealed record LinkAppleIdentityCommand(Guid UserId, string IdToken, string? AuthorizationCode, string? Nonce)
     : IRequest<Result<IReadOnlyList<AccountIdentityDto>>>;
 
-/// <summary>Disconnects the user's Apple or Google identity. Apple's grant is
-/// revoked (best effort) before the identity is removed.</summary>
+/// <summary>Disconnects the user's email, Apple or Google identity. Apple's grant is
+/// revoked (best effort) after the identity is removed.</summary>
 public sealed record UnlinkIdentityCommand(Guid UserId, string Provider)
+    : IRequest<Result<IReadOnlyList<AccountIdentityDto>>>;
+
+/// <summary>Step one of adding email + password: emails a code to <paramref name="Email"/>.
+/// Fails with <c>EmailInUse</c> when the mailbox signs in to another account,
+/// <c>ProviderAlreadyLinked</c> when the user already has an email identity,
+/// <c>InvalidEmail</c> for a malformed address. Throws <see cref="OtpRateLimitException"/>
+/// over the code budget and <see cref="AccountLockedException"/> while the mailbox is locked.</summary>
+/// <param name="ClientIp">Caller IP, for the per-IP code budget.</param>
+/// <param name="Language">The app's language; picks the email's language.</param>
+/// <returns>Seconds until the code expires.</returns>
+public sealed record StartEmailIdentityCommand(Guid UserId, string Email, string? ClientIp = null, string? Language = null)
+    : IRequest<Result<int>>;
+
+/// <summary>Step two: redeems the emailed code and adds the email identity, with
+/// <paramref name="Password"/>, to the signed-in account. Fails with
+/// <c>WeakPassword</c>, <c>InvalidCode</c>, <c>EmailInUse</c> or
+/// <c>ProviderAlreadyLinked</c>; throws <see cref="AccountLockedException"/> after too many wrong codes.</summary>
+public sealed record CompleteEmailIdentityCommand(Guid UserId, string Email, string Code, string Password)
     : IRequest<Result<IReadOnlyList<AccountIdentityDto>>>;

@@ -329,4 +329,7 @@ file sealed class AccountProvisioner(AccountDbContext db) : Balsm.SharedKernel.C
     public Task<Guid> ProvisionWithPreferredIdAsync(
         string countryCode, string preferredLanguage, Guid preferredId, CancellationToken ct = default) =>
         throw new NotSupportedException();
+
+    public Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default) =>
+        new Balsm.Account.Infrastructure.Services.UserAccountProvisioner(db).SeedNameAsync(accountId, firstName, lastName, ct);
 }

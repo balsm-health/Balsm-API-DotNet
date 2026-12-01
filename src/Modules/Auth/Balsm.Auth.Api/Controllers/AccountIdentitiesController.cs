@@ -12,8 +12,8 @@ using Microsoft.AspNetCore.Routing;
 namespace Balsm.Auth.Api.Controllers;
 
 /// <summary>
-/// The signed-in user's sign-in methods: list them, connect Apple or Google,
-/// disconnect one. Linking is by provider <c>sub</c>, never email, and never
+/// The signed-in user's sign-in methods: list them, connect Apple or Google, add
+/// email + password, disconnect one. Linking is by provider <c>sub</c>, never email, and never
 /// merges accounts. Linking creates no account, so it works whether or not
 /// <c>SocialSignIn:Enabled</c> is on.
 /// </summary>
@@ -95,18 +95,90 @@ public sealed class AccountIdentitiesController(IMediator mediator) : Controller
         }
     }
 
-    /// <summary>Disconnects Apple or Google from the signed-in user.</summary>
+    /// <summary>Starts adding email + password: emails a code to the address.</summary>
+    /// <remarks>Requires an authenticated Balsm user. The email carries the code only, no
+    /// sign-in link. Code budgets are those of <c>POST /auth/otp/request</c> (per mailbox,
+    /// per IP, global) plus the per-IP limit of the other identity POSTs.</remarks>
+    [HttpPost("email/start")]
+    [Consumes("application/json")]
+    [SocialSignInRateLimit]
+    [ProducesResponseType<EmailIdentityStartResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status400BadRequest)] // InvalidEmail
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status409Conflict)] // EmailInUse, ProviderAlreadyLinked
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    [EndpointSummary("Start adding email + password")]
+    [EndpointDescription("Sends a verification code to the email. 409 EmailInUse when the mailbox (Gmail dots, case and +tag ignored) signs in to another Balsm account; 409 ProviderAlreadyLinked when the user already has an email sign-in; 400 InvalidEmail.")]
+    [EndpointName("Auth_StartEmailIdentity")]
+    [Tags("Auth/AccountIdentities")]
+    public async Task<IActionResult> StartEmail([FromBody] StartEmailIdentityRequest req, CancellationToken ct)
+    {
+        var language = !string.IsNullOrWhiteSpace(req.Language)
+            ? req.Language
+            : Request.Headers.AcceptLanguage.ToString().Split(',')[0];
+        try
+        {
+            var result = await mediator.Send(new StartEmailIdentityCommand(
+                CurrentUserId(), req.Email ?? string.Empty, HttpContext.Connection.RemoteIpAddress?.ToString(), language), ct);
+            if (result.IsFailure) return Failure(result.Error!);
+            return Ok(new EmailIdentityStartResponse(new EmailIdentityStartData(result.Value)));
+        }
+        catch (OtpRateLimitException ex)
+        {
+            Response.Headers.RetryAfter = ex.RetryAfterSeconds.ToString();
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { error = new { code = "RateLimitExceeded" } });
+        }
+        catch (AccountLockedException ex)
+        {
+            return Locked(ex);
+        }
+    }
+
+    /// <summary>Finishes adding email + password with the emailed code.</summary>
+    /// <remarks>Requires an authenticated Balsm user. The code allows five tries; five
+    /// failures for the address lock it (423). The password follows the sign-up rule
+    /// (at least 8 characters).</remarks>
+    [HttpPost("email/complete")]
+    [Consumes("application/json")]
+    [SocialSignInRateLimit]
+    [ProducesResponseType<AccountIdentitiesResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status400BadRequest)] // InvalidEmail, WeakPassword
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // not signed in
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status409Conflict)] // EmailInUse, ProviderAlreadyLinked
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status422UnprocessableEntity)] // InvalidCode
+    [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    [EndpointSummary("Finish adding email + password")]
+    [EndpointDescription("Checks the emailed code and adds the email identity, with the password, to the signed-in account. Returns the sign-in methods. 422 InvalidCode for a wrong or expired code; 400 WeakPassword; 409 EmailInUse or ProviderAlreadyLinked.")]
+    [EndpointName("Auth_CompleteEmailIdentity")]
+    [Tags("Auth/AccountIdentities")]
+    public async Task<IActionResult> CompleteEmail([FromBody] CompleteEmailIdentityRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return ToResponse(await mediator.Send(new CompleteEmailIdentityCommand(
+                CurrentUserId(), req.Email ?? string.Empty, req.Code ?? string.Empty, req.Password ?? string.Empty), ct));
+        }
+        catch (AccountLockedException ex)
+        {
+            return Locked(ex);
+        }
+    }
+
+    /// <summary>Disconnects email, Apple or Google from the signed-in user.</summary>
     /// <remarks>Requires an authenticated Balsm user. Disconnecting Apple revokes the stored
-    /// Apple grant (best effort) first. The last sign-in method cannot be disconnected.</remarks>
-    /// <param name="provider"><c>apple</c> or <c>google</c>.</param>
+    /// Apple grant (best effort). Disconnecting email removes its password too. The last
+    /// sign-in method cannot be disconnected.</remarks>
+    /// <param name="provider"><c>email</c>, <c>apple</c> or <c>google</c>.</param>
     /// <param name="ct">Request cancellation.</param>
     [HttpDelete("{provider}")]
     [ProducesResponseType<AccountIdentitiesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status404NotFound)] // IdentityNotLinked
     [ProducesResponseType<IdentityErrorResponse>(StatusCodes.Status409Conflict)] // LastSignInMethod
-    [EndpointSummary("Disconnect Apple or Google")]
-    [EndpointDescription("Removes the user's Apple or Google identity. 404 when not connected; 409 LastSignInMethod when it is the only way left to sign in.")]
+    [EndpointSummary("Disconnect a sign-in method")]
+    [EndpointDescription("Removes the user's email, Apple or Google identity. 404 when not connected; 409 LastSignInMethod when it is the only way left to sign in.")]
     [EndpointName("Auth_UnlinkIdentity")]
     [Tags("Auth/AccountIdentities")]
     public async Task<IActionResult> Unlink([FromRoute] string provider, CancellationToken ct) =>
@@ -115,15 +187,27 @@ public sealed class AccountIdentitiesController(IMediator mediator) : Controller
     private Guid CurrentUserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? User.FindFirstValue("sub") ?? Guid.Empty.ToString());
 
-    private IActionResult ToResponse(Result<IReadOnlyList<AccountIdentityDto>> result)
+    private IActionResult ToResponse(Result<IReadOnlyList<AccountIdentityDto>> result) =>
+        result.IsSuccess ? Ok(Wrap(result.Value!)) : Failure(result.Error!);
+
+    private IActionResult Failure(Error error)
     {
-        if (result.IsSuccess) return Ok(Wrap(result.Value!));
-        var body = new IdentityErrorResponse(new IdentityError(result.Error!.Code, result.Error.Message));
-        if (result.Error == AuthErrors.IdentityNotLinked) return NotFound(body);
+        var body = new IdentityErrorResponse(new IdentityError(error.Code, error.Message));
+        if (error == AuthErrors.IdentityNotLinked) return NotFound(body);
+        if (error == AuthErrors.InvalidEmail || error == AuthErrors.WeakPassword) return BadRequest(body);
         // 422, not 401: a 401 on this authenticated route would make the app
         // refresh its own session and replay the request.
-        if (result.Error == AuthErrors.InvalidProviderToken) return UnprocessableEntity(body);
+        if (error == AuthErrors.InvalidProviderToken || error == AuthErrors.InvalidCode) return UnprocessableEntity(body);
         return Conflict(body);
+    }
+
+    // 423 + Retry-After, as on the other code and password routes.
+    private ObjectResult Locked(AccountLockedException ex)
+    {
+        var seconds = Math.Max(1, (int)Math.Ceiling((ex.LockedUntil - DateTime.UtcNow).TotalSeconds));
+        Response.Headers.RetryAfter = seconds.ToString();
+        return StatusCode(StatusCodes.Status423Locked,
+            new IdentityErrorResponse(new IdentityError("AccountLocked", AuthErrors.LockedMessage(seconds))));
     }
 
     private static AccountIdentitiesResponse Wrap(IReadOnlyList<AccountIdentityDto> identities) =>
@@ -144,6 +228,28 @@ public sealed record LinkAppleIdentityRequest(
     [property: Description("Apple authorization code")] string? AuthorizationCode,
     [property: Description("Raw nonce; SHA-256 hex must match the token's nonce")] string? Nonce);
 
+/// <summary>Body of <c>POST /account/identities/email/start</c>.</summary>
+/// <param name="Email">The address to add. Never logged.</param>
+/// <param name="Language">The app's language (<c>ar</c>, <c>en</c>); picks the email's language.</param>
+public sealed record StartEmailIdentityRequest(
+    [property: Description("Email address to add")] string? Email,
+    [property: Description("App language for the email; Accept-Language when omitted")] string? Language = null);
+
+/// <summary>Body of <c>POST /account/identities/email/complete</c>.</summary>
+/// <param name="Email">The address the code was sent to.</param>
+/// <param name="Code">The six-digit code from the email.</param>
+/// <param name="Password">The new password, at least 8 characters.</param>
+public sealed record CompleteEmailIdentityRequest(
+    [property: Description("Email address the code was sent to")] string? Email,
+    [property: Description("Six-digit code from the email")] string? Code,
+    [property: Description("Password to sign in with, at least 8 characters")] string? Password);
+
+/// <summary>Envelope of a started email add: <c>{"data":{"expires_in_seconds":600}}</c>.</summary>
+public sealed record EmailIdentityStartResponse(EmailIdentityStartData Data);
+
+/// <summary>How long the emailed code stays valid.</summary>
+public sealed record EmailIdentityStartData(int ExpiresInSeconds);
+
 /// <summary>Sign-in methods envelope: <c>{"data":{"identities":[…]}}</c>.</summary>
 public sealed record AccountIdentitiesResponse(AccountIdentitiesData Data);
 
@@ -154,5 +260,6 @@ public sealed record AccountIdentitiesData(IReadOnlyList<AccountIdentityDto> Ide
 public sealed record IdentityErrorResponse(IdentityError Error);
 
 /// <summary>An expected failure. Codes: <c>IdentityInUse</c>, <c>ProviderAlreadyLinked</c>,
-/// <c>LastSignInMethod</c>, <c>IdentityNotLinked</c>, <c>InvalidProviderToken</c>.</summary>
+/// <c>LastSignInMethod</c>, <c>IdentityNotLinked</c>, <c>InvalidProviderToken</c>, <c>EmailInUse</c>,
+/// <c>InvalidEmail</c>, <c>InvalidCode</c>, <c>WeakPassword</c>, <c>AccountLocked</c>.</summary>
 public sealed record IdentityError(string Code, string Message);
