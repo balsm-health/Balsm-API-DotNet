@@ -18,6 +18,7 @@ bash "$repo_root/scripts/bootstrap-staging-env.sh" "$env_file"
 for var in APP_DOMAIN_LEGACY \
           RESEND_API_KEY RESEND_FROM OTP_LINK_BASE_URL OTP_APP_LINK_SCHEME OTP_WEB_APP_URL \
           GOOGLE_CLIENT_ID APPLE_CLIENT_ID \
+          SOCIAL_SIGN_IN_ENABLED APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY \
           SENTRY_DSN SENTRY_TRACES_SAMPLE_RATE SENTRY_PROFILES_SAMPLE_RATE; do
   val="${!var:-}"
   [[ -z "$val" ]] && continue

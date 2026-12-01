@@ -54,6 +54,13 @@ services:
       Recovery__Secret: ${RECOVERY_SECRET}
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
       Apple__ClientId: ${APPLE_CLIENT_ID:-}
+      # Sign in with Apple/Google: off unless the deploy sets it. The Apple key
+      # (TeamId/KeyId/PrivateKey) exchanges and revokes Apple refresh tokens;
+      # PrivateKey is the .p8 body on one line (PEM header/footer optional).
+      SocialSignIn__Enabled: ${SOCIAL_SIGN_IN_ENABLED:-false}
+      Apple__TeamId: ${APPLE_TEAM_ID:-}
+      Apple__KeyId: ${APPLE_KEY_ID:-}
+      Apple__PrivateKey: ${APPLE_PRIVATE_KEY:-}
       Resend__ApiKey: ${RESEND_API_KEY:-}
       Resend__From: ${RESEND_FROM:-Balsm <noreply@balsm.health>}
       # Magic sign-in link: the emailed https link (LinkBaseUrl/auth/otp/link)
