@@ -9,6 +9,13 @@ namespace Balsm.Infrastructure.RateLimit;
 public interface IRateLimitStore
 {
     ValueTask<RateLimitDecision> TryConsumeAsync(string key, int limit, TimeSpan window, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether <paramref name="key"/> has already used up <paramref name="limit"/> in its
+    /// current window, without consuming. For limits that count only failures: peek
+    /// before the check, consume after a failure.
+    /// </summary>
+    ValueTask<RateLimitDecision> PeekAsync(string key, int limit, CancellationToken ct = default);
 }
 
 public readonly record struct RateLimitDecision(bool Allowed, int RetryAfterSeconds);
