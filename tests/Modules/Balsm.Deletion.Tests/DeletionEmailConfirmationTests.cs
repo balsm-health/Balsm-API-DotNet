@@ -74,7 +74,7 @@ public sealed class DeletionEmailConfirmationTests : IDisposable
             .Handle(new IntakeDeletionCommand(userId, null, null), CancellationToken.None);
 
     private async Task<DeletionConfirmOutcome> ConfirmAsync(string token) =>
-        (await new ConfirmDeletionHandler(_deletionDb, _accountDb, TimeProvider.System)
+        (await new ConfirmDeletionHandler(_deletionDb, _accountDb, Config(true), TimeProvider.System)
             .Handle(new ConfirmDeletionCommand(token), CancellationToken.None)).Outcome;
 
     private string Token() => Uri.UnescapeDataString(_sentLink!.Split("token=")[1]);

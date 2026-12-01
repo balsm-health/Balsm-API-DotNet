@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<Services.IDeletionConfirmationMailer, Services.DeletionConfirmationMailer>();
         services.AddScoped<Services.DeletionStatusReader>();
         services.TryAddSingleton(TimeProvider.System);
+        services.AddDeletionOptions(configuration);
         services.AddHostedService<DeletionPurgeJob>();
 
         return services;

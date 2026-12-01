@@ -84,7 +84,7 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     /// without the links or address).
     /// </summary>
     public async Task SendDeletionConfirmationAsync(
-        string email, string confirmUrl, string cancelUrl, string language, CancellationToken ct)
+        string email, string confirmUrl, string cancelUrl, string language, TimeSpan gracePeriod, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
@@ -92,7 +92,7 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
             return;
         }
 
-        var message = DeletionEmail.Render(language, confirmUrl, cancelUrl);
+        var message = DeletionEmail.Render(language, confirmUrl, cancelUrl, gracePeriod);
         await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
     }
 

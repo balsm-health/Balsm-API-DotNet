@@ -4,6 +4,7 @@ using Balsm.Deletion.Application.Commands;
 using Balsm.Deletion.Domain.Entities;
 using Balsm.Deletion.Infrastructure.Data;
 using Balsm.Deletion.Infrastructure.Services;
+using Balsm.Infrastructure.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MediatR;
@@ -50,18 +51,23 @@ public sealed class IntakeDeletionHandler(
             logger.LogWarning("Deletion intake: no deliverable email for user {UserId}; using in-app confirmation", cmd.UserId);
         }
 
-        var graceUntil = StartGracePeriod(account, db, cmd.CountryCode, cmd.ReasonCode, now);
+        var graceUntil = StartGracePeriod(account, db, cmd.CountryCode, cmd.ReasonCode, now,
+            DeletionOptions.From(configuration).GracePeriod);
         db.DeletionAudits.Add(DeletionAudit.Record(cmd.UserId, DeletionAudit.Events.Requested, now));
         await accountDb.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         return new IntakeDeletionResult("none", graceUntil);
     }
 
-    /// <summary>Moves the account to DELETION_REQUESTED and records the deletion log.</summary>
+    /// <summary>
+    /// Moves the account to DELETION_REQUESTED and records the deletion log.
+    /// <paramref name="gracePeriod"/> is <c>Deletion:GracePeriod</c> (7 days unless configured).
+    /// </summary>
     internal static DateTime StartGracePeriod(
-        UserAccount account, DeletionDbContext db, string? countryCode, string? reasonCode, DateTime now)
+        UserAccount account, DeletionDbContext db, string? countryCode, string? reasonCode, DateTime now,
+        TimeSpan gracePeriod)
     {
-        var graceUntil = now.AddDays(7);
+        var graceUntil = now.Add(gracePeriod);
         account.RequestDeletion(graceUntil);
 
         var userIdHash = Jobs.DeletionPurgeJob.ComputeHash(account.Id);
@@ -74,7 +80,8 @@ public sealed class IntakeDeletionHandler(
 }
 
 /// <summary>Redeems an emailed deletion-confirmation token (single use, 24h).</summary>
-public sealed class ConfirmDeletionHandler(DeletionDbContext db, AccountDbContext accountDb, TimeProvider time)
+public sealed class ConfirmDeletionHandler(
+    DeletionDbContext db, AccountDbContext accountDb, IConfiguration configuration, TimeProvider time)
     : IRequestHandler<ConfirmDeletionCommand, ConfirmDeletionResult>
 {
     public async Task<ConfirmDeletionResult> Handle(ConfirmDeletionCommand cmd, CancellationToken ct)
@@ -92,7 +99,8 @@ public sealed class ConfirmDeletionHandler(DeletionDbContext db, AccountDbContex
         }
 
         if (account.DeletionState != DeletionState.DELETION_REQUESTED)
-            IntakeDeletionHandler.StartGracePeriod(account, db, null, null, now);
+            IntakeDeletionHandler.StartGracePeriod(account, db, null, null, now,
+                DeletionOptions.From(configuration).GracePeriod);
         db.DeletionAudits.Add(DeletionAudit.Record(account.Id, DeletionAudit.Events.Confirmed, now));
 
         await accountDb.SaveChangesAsync(ct);

@@ -103,7 +103,7 @@ public sealed class DeletionRequestLifecycleTests : IDisposable
         new CancelDeletionByLinkHandler(_db, _time).Handle(new CancelDeletionByLinkCommand(token), CancellationToken.None);
 
     private Task<ConfirmDeletionResult> ConfirmAsync(string token) =>
-        new ConfirmDeletionHandler(_db, _accountDb, _time).Handle(new ConfirmDeletionCommand(token), CancellationToken.None);
+        new ConfirmDeletionHandler(_db, _accountDb, Config(), _time).Handle(new ConfirmDeletionCommand(token), CancellationToken.None);
 
     private Task<DeletionReauthResult> ReauthAsync(Guid userId, ReauthProof? proof) =>
         new VerifyDeletionReauthHandler(_reauth, _rateLimits).Handle(new VerifyDeletionReauthCommand(userId, proof), CancellationToken.None);

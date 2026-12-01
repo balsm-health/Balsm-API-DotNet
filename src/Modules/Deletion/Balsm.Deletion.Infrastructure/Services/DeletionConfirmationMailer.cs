@@ -1,4 +1,6 @@
 using Balsm.Infrastructure.Auth;
+using Balsm.Infrastructure.Configuration;
+using Microsoft.Extensions.Configuration;
 using Balsm.SharedKernel.Contracts;
 
 namespace Balsm.Deletion.Infrastructure.Services;
@@ -12,13 +14,15 @@ public interface IDeletionConfirmationMailer
 }
 
 /// <summary>Resend-backed mailer, reusing the OTP email infrastructure.</summary>
-public sealed class DeletionConfirmationMailer(IAccountEmailLookup emails, OtpService otp) : IDeletionConfirmationMailer
+public sealed class DeletionConfirmationMailer(IAccountEmailLookup emails, OtpService otp, IConfiguration configuration)
+    : IDeletionConfirmationMailer
 {
     public async Task<bool> SendAsync(Guid userId, string confirmUrl, string cancelUrl, string language, CancellationToken ct)
     {
         var email = await emails.GetEmailAsync(userId, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(email)) return false;
-        await otp.SendDeletionConfirmationAsync(email, confirmUrl, cancelUrl, language, ct).ConfigureAwait(false);
+        await otp.SendDeletionConfirmationAsync(
+            email, confirmUrl, cancelUrl, language, DeletionOptions.From(configuration).GracePeriod, ct).ConfigureAwait(false);
         return true;
     }
 }

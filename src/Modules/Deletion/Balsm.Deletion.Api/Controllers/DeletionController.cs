@@ -1,4 +1,6 @@
 using Balsm.Deletion.Application.Commands;
+using Balsm.Infrastructure.Auth;
+using Balsm.Infrastructure.Configuration;
 using Balsm.SharedKernel.Contracts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -19,6 +21,9 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
 {
     private Guid CurrentUserId => Guid.Parse(
         User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub") ?? Guid.Empty.ToString());
+
+    /// <summary>The configured grace period (<c>Deletion:GracePeriod</c>) in words, e.g. "7 days".</summary>
+    private string GracePeriodText => DeletionEmail.Duration(DeletionOptions.From(configuration).GracePeriod, "en");
 
     /// <summary>Requests deletion of the caller's account.</summary>
     /// <remarks>
@@ -109,7 +114,7 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
     public IActionResult ConfirmPage([FromQuery] string? token, [FromQuery] string? t) =>
         Page("Delete your Balsm account?",
             $"""
-            <p>Confirm that you want to delete your Balsm account. You then have 7 days to cancel in the app.</p>
+            <p>Confirm that you want to delete your Balsm account. You then have {GracePeriodText} to cancel in the app.</p>
             {Button("confirm", token ?? t, "Delete my account", "#b42318")}
             """, StatusCodes.Status200OK);
 
@@ -143,7 +148,7 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
             DeletionConfirmOutcome.Confirmed => json
                 ? Ok(DeletionStatusResponse.From(new DeletionStatus(DeletionStates.Scheduled, null, null, result.GraceUntil)))
                 : Page("Account deletion scheduled",
-                    "<p>Your account will be deleted in 7 days. Open the Balsm app to cancel before then.</p>",
+                    $"<p>Your account will be deleted in {GracePeriodText}. Open the Balsm app to cancel before then.</p>",
                     StatusCodes.Status200OK),
             DeletionConfirmOutcome.Expired => json
                 ? Gone("LinkExpired")

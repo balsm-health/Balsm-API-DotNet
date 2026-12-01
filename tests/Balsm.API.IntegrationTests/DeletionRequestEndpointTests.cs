@@ -29,11 +29,15 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
 {
     private const string Password = "correct horse battery";
 
-    private WebApplicationFactory<Program> Host(bool confirmByEmail = false, CapturingMailer? mailer = null) =>
+    private WebApplicationFactory<Program> Host(
+        bool confirmByEmail = false, CapturingMailer? mailer = null, string? gracePeriod = null) =>
         factory.WithWebHostBuilder(b =>
         {
             var settings = new Dictionary<string, string?>
             {
+                // A grace period under 7 days boots only on a staging deployment.
+                ["Deletion:GracePeriod"] = gracePeriod,
+                ["Deployment:Environment"] = gracePeriod is null ? null : "staging",
                 ["Deletion:ConfirmByEmail"] = confirmByEmail ? "true" : "false",
                 ["Deletion:AllowImmediate"] = "true",
                 // The boot check wants a sender when confirming by email; the
@@ -127,6 +131,31 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
 
         (response.StatusCode, (await DataAsync(response)).GetProperty("confirmation").GetString())
             .Should().Be((HttpStatusCode.OK, "none"));
+    }
+
+    // ── Configured grace period ───────────────────────────────────────────
+
+    [Fact]
+    public async Task Intake_StagingFiveMinuteGrace_GraceUntilIsFiveMinutesAway()
+    {
+        using var host = Host(gracePeriod: "00:05:00");
+        var userId = await SeedAsync(host, withPassword: false);
+        var before = DateTime.UtcNow;
+
+        var response = await Authed(host, userId).PostAsync("/deletion/intake", content: null);
+
+        var graceUntil = (await DataAsync(response)).GetProperty("grace_until").GetDateTime().ToUniversalTime();
+        graceUntil.Should().BeCloseTo(before.AddMinutes(5), TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task ConfirmPage_StatesTheConfiguredGracePeriod()
+    {
+        using var host = Host(gracePeriod: "00:05:00");
+
+        var html = await host.CreateClient().GetStringAsync("/deletion/confirm?token=abc");
+
+        html.Should().Contain("You then have 5 minutes to cancel").And.NotContain("7 days");
     }
 
     [Fact]
