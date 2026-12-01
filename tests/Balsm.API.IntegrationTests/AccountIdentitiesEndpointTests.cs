@@ -424,7 +424,10 @@ public sealed class AccountIdentitiesEndpointTests(LiteWebAppFactory factory)
         (await IdentitiesAsync(response)).Should().Equal(("email", true), ("apple", true));
         var signIn = await host.CreateClient().PostAsJsonAsync("/auth/password/sign-in", new
         {
-            email, password = "correct horse", device_id = Guid.NewGuid(), device_label = "test",
+            email,
+            password = "correct horse",
+            device_id = Guid.NewGuid(),
+            device_label = "test",
         });
         signIn.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = JsonDocument.Parse(await signIn.Content.ReadAsStringAsync());

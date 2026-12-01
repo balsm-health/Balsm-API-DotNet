@@ -205,8 +205,13 @@ public sealed class AuthSocialSignInEndpointTests(LiteWebAppFactory factory)
 
         var response = await host.CreateClient().PostAsJsonAsync("/auth/apple", new
         {
-            id_token = sub, device_id = Guid.NewGuid(), device_label = "test", country_code = "EG",
-            nonce = RawNonce, given_name = " Mona ", family_name = "Hassan",
+            id_token = sub,
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+            country_code = "EG",
+            nonce = RawNonce,
+            given_name = " Mona ",
+            family_name = "Hassan",
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -222,8 +227,13 @@ public sealed class AuthSocialSignInEndpointTests(LiteWebAppFactory factory)
 
         var response = await host.CreateClient().PostAsJsonAsync("/auth/apple", new
         {
-            id_token = sub, device_id = Guid.NewGuid(), device_label = "test", country_code = "EG",
-            nonce = RawNonce, given_name = "Mona", family_name = "Hassan",
+            id_token = sub,
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+            country_code = "EG",
+            nonce = RawNonce,
+            given_name = "Mona",
+            family_name = "Hassan",
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
