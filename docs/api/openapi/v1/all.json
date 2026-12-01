@@ -3246,6 +3246,76 @@
         ]
       }
     },
+    "/deletion/confirm": {
+      "get": {
+        "operationId": "Deletion_ConfirmPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Deletion confirmation link landing page",
+        "tags": [
+          "Deletion"
+        ]
+      },
+      "post": {
+        "operationId": "Deletion_Confirm",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "OK"
+          },
+          "410": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "429": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Confirm an account-deletion request from the emailed link",
+        "tags": [
+          "Deletion"
+        ]
+      }
+    },
     "/deletion/health": {
       "get": {
         "operationId": "Deletion_Health",

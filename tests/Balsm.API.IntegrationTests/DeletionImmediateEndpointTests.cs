@@ -52,3 +52,41 @@ public sealed class DeletionImmediateEndpointTests(LiteWebAppFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 }
+
+/// <summary><c>/deletion/confirm</c>: the anonymous emailed-link endpoints.</summary>
+[Collection(nameof(LiteWebAppCollection))]
+public sealed class DeletionConfirmEndpointTests(LiteWebAppFactory factory)
+{
+    [Fact]
+    public async Task ConfirmPage_Anonymous_ShowsButtonWithoutRedeeming()
+    {
+        var response = await factory.CreateClient().GetAsync("/deletion/confirm?t=abc");
+
+        var body = await response.Content.ReadAsStringAsync();
+        (response.StatusCode, body.Contains("method=\"post\"")).Should().Be((HttpStatusCode.OK, true));
+    }
+
+    [Fact]
+    public async Task Confirm_UnknownToken_IsGone()
+    {
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/deletion/confirm?t=unknown", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task Confirm_TooManyAttempts_IsRateLimited()
+    {
+        // Own host, so its rate-limit store does not starve the shared one.
+        using var app = factory.WithWebHostBuilder(_ => { });
+        var client = app.CreateClient();
+        HttpResponseMessage? last = null;
+
+        for (var i = 0; i <= Balsm.Deletion.Api.DeletionConfirmRateLimitAttribute.Limit + 1; i++)
+            last = await client.PostAsync("/deletion/confirm?t=x", content: null);
+
+        last!.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+}

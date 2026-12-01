@@ -78,6 +78,30 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         await SendViaResendAsync(email, message.Subject, message.Html, logo, ct);
     }
 
+    /// <summary>
+    /// Emails the account-deletion confirmation link. Without a Resend key the
+    /// email is not sent (logged without the link or address).
+    /// </summary>
+    public async Task SendDeletionConfirmationAsync(string email, string linkUrl, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_resendApiKey))
+        {
+            logger.LogWarning("Resend not configured — deletion confirmation email not sent");
+            return;
+        }
+
+        var href = System.Net.WebUtility.HtmlEncode(linkUrl);
+        var html = $"""
+            <div style="font-family:system-ui,sans-serif;color:#14202b">
+            <p>We received a request to delete your Balsm account.</p>
+            <p><a href="{href}">Confirm account deletion</a></p>
+            <p>The link works once and expires in 24 hours. After you confirm, you have 7 days to cancel in the app.</p>
+            <p>If you did not ask for this, ignore this email; your account stays as it is.</p>
+            </div>
+            """;
+        await SendViaResendAsync(email, "Confirm deleting your Balsm account", html, null, ct).ConfigureAwait(false);
+    }
+
     private async Task SendViaResendAsync(string to, string subject, string html, byte[]? logo, CancellationToken ct)
     {
         // Callers guarantee a configured key (see SendAsync).

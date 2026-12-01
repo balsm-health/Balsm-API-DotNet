@@ -25,9 +25,83 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
     public async Task<IActionResult> Intake(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] IntakeRequest? req, CancellationToken ct)
     {
-        await mediator.Send(new IntakeDeletionCommand(CurrentUserId, req?.CountryCode, req?.ReasonCode), ct);
-        return Ok(new { data = new { grace_until = DateTime.UtcNow.AddDays(7) } });
+        var result = await mediator.Send(new IntakeDeletionCommand(CurrentUserId, req?.CountryCode, req?.ReasonCode), ct);
+        // confirmation: "email" = a single-use link was emailed and the grace
+        // period starts when it is confirmed (grace_until is null until then);
+        // "none" = the grace period started now.
+        return Ok(new { data = new { grace_until = result.GraceUntil, confirmation = result.Confirmation } });
     }
+
+    /// <summary>Landing page for the emailed deletion-confirmation link.</summary>
+    /// <remarks>
+    /// Anonymous; the link token is the credential. GET changes nothing (mail
+    /// scanners prefetch links): it shows a button that POSTs the token.
+    /// </remarks>
+    [HttpGet("confirm")]
+    [AllowAnonymous]
+    [EndpointName("Deletion_ConfirmPage")]
+    [EndpointSummary("Deletion confirmation link landing page")]
+    [Produces("text/html")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult ConfirmPage([FromQuery(Name = "t")] string? t)
+    {
+        var token = System.Net.WebUtility.HtmlEncode(Uri.EscapeDataString(t ?? string.Empty));
+        return Page("Delete your Balsm account?",
+            $"""
+            <p>Confirm that you want to delete your Balsm account. You then have 7 days to cancel in the app.</p>
+            <form method="post" action="confirm?t={token}"><button type="submit"
+              style="background:#b42318;color:#fff;border:0;border-radius:8px;padding:.8rem 1.4rem;font-size:1rem">Delete my account</button></form>
+            """, StatusCodes.Status200OK);
+    }
+
+    /// <summary>Redeems the emailed deletion-confirmation token.</summary>
+    /// <remarks>
+    /// Anonymous; the single-use token (24h) is the credential. Starts the
+    /// normal grace period. Expired, used or unknown tokens answer 410.
+    /// Rate-limited per IP.
+    /// </remarks>
+    /// <response code="200">Deletion scheduled.</response>
+    /// <response code="410">The link is expired, already used, or unknown.</response>
+    /// <response code="429">Too many attempts.</response>
+    [HttpPost("confirm")]
+    [AllowAnonymous]
+    [DeletionConfirmRateLimit]
+    [EndpointName("Deletion_Confirm")]
+    [EndpointSummary("Confirm an account-deletion request from the emailed link")]
+    [Produces("text/html")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status410Gone)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Confirm([FromQuery(Name = "t")] string? t, CancellationToken ct)
+    {
+        var outcome = await mediator.Send(new ConfirmDeletionCommand(t ?? string.Empty), ct);
+        return outcome switch
+        {
+            DeletionConfirmOutcome.Confirmed => Page("Account deletion scheduled",
+                "<p>Your account will be deleted in 7 days. Open the Balsm app to cancel before then.</p>",
+                StatusCodes.Status200OK),
+            DeletionConfirmOutcome.Expired => Page("This link has expired",
+                "<p>Request account deletion again from the Balsm app to get a new link.</p>",
+                StatusCodes.Status410Gone),
+            _ => Page("This link is not valid",
+                "<p>It may have been used already. Request account deletion again from the Balsm app if needed.</p>",
+                StatusCodes.Status410Gone),
+        };
+    }
+
+    private ContentResult Page(string title, string body, int status) => new()
+    {
+        StatusCode = status,
+        ContentType = "text/html; charset=utf-8",
+        Content = $$"""
+            <!doctype html><html lang="en"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta name="referrer" content="no-referrer">
+            <title>Balsm — {{title}}</title></head>
+            <body style="font-family:system-ui,sans-serif;text-align:center;padding:2.5rem;color:#14202b">
+            <h1 style="font-size:1.3rem">{{title}}</h1>{{body}}</body></html>
+            """,
+    };
 
     [HttpPost("cancel")]
     public async Task<IActionResult> Cancel(CancellationToken ct)

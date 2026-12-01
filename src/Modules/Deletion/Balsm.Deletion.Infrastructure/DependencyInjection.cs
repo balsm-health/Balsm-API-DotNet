@@ -25,6 +25,7 @@ public static class DependencyInjection
 
         services.AddScoped(sp => new Services.AccountPurger(
             sp, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Services.AccountPurger>>()));
+        services.AddScoped<Services.IDeletionConfirmationMailer, Services.DeletionConfirmationMailer>();
         services.AddHostedService<DeletionPurgeJob>();
 
         return services;

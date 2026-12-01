@@ -123,3 +123,10 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 - **Local dev:** on in `appsettings.Development.json`.
 - **Staging:** set the GitHub Actions **variable** (not secret) `DELETION_ALLOW_IMMEDIATE=true`. The staging deploy passes it over SSH; `deploy-staging.sh` upserts it into the compose env file and `docker-compose.yml` maps it to `Deletion__AllowImmediate` (default `false`).
 - **Production:** never. `deploy-production.yml` does not carry the variable, so production always answers 404.
+
+## Account-deletion email confirmation (production)
+
+With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the 7-day grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?t=…`, a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
+
+- **Production:** on. `deploy-production.yml` sends `DELETION_CONFIRM_BY_EMAIL` from the Actions variable `PROD_DELETION_CONFIRM_BY_EMAIL`, defaulting to `true`.
+- **Staging / local dev:** off (`docker-compose.yml` and `bootstrap-staging-env.sh` default to `false`). Set the staging variable `DELETION_CONFIRM_BY_EMAIL=true` to try it there.

@@ -163,6 +163,33 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/confirm'
+    name: POST /deletion/confirm
+    meta:
+      id: req_deletion_confirm
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -500
+    method: POST
+    description: |-
+      Anonymous (the emailed single-use token is the credential); rate-limited per IP.
+      Starts the grace period. 200 HTML page on success; 410 when the link is expired,
+      used or unknown; 429 when rate-limited. GET /deletion/confirm?t=… is the landing
+      page with the button that sends this request.
+    parameters:
+    - name: t
+      value: 00000000000000000000000000000000
+    headers:
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
 cookieJar:
   name: Default Jar
   meta:

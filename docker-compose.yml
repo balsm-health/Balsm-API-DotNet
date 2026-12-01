@@ -60,6 +60,8 @@ services:
       SocialSignIn__Enabled: ${SOCIAL_SIGN_IN_ENABLED:-false}
       # Dev/staging only: lets a user erase their account now (POST /deletion/immediate). Never set in production.
       Deletion__AllowImmediate: ${DELETION_ALLOW_IMMEDIATE:-false}
+      # Production: a deletion request starts the grace period only after the emailed link is confirmed.
+      Deletion__ConfirmByEmail: ${DELETION_CONFIRM_BY_EMAIL:-false}
       Apple__TeamId: ${APPLE_TEAM_ID:-}
       Apple__KeyId: ${APPLE_KEY_ID:-}
       Apple__PrivateKey: ${APPLE_PRIVATE_KEY:-}

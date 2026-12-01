@@ -86,6 +86,7 @@ jobs:
           # empty value leaves the existing file entry untouched.
           RESEND_API_KEY: ${{ secrets.PROD_RESEND_API_KEY || secrets.RESEND_API_KEY }}
           OTP_WEB_APP_URL: ${{ vars.PROD_OTP_WEB_APP_URL }}
+          DELETION_CONFIRM_BY_EMAIL: ${{ vars.PROD_DELETION_CONFIRM_BY_EMAIL || 'true' }}
           GOOGLE_CLIENT_ID: ${{ secrets.PROD_GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           APPLE_CLIENT_ID: ${{ secrets.PROD_APPLE_CLIENT_ID || secrets.APPLE_CLIENT_ID }}
           SOCIAL_SIGN_IN_ENABLED: ${{ vars.PROD_SOCIAL_SIGN_IN_ENABLED || vars.SOCIAL_SIGN_IN_ENABLED }}
@@ -104,7 +105,7 @@ jobs:
             -o UserKnownHostsFile=/dev/null \
             "$USERNAME@$HOST" \
             "REPO_DIR='$REPO_DIR' BRANCH='$BRANCH' \
-             RESEND_API_KEY='$RESEND_API_KEY' OTP_WEB_APP_URL='$OTP_WEB_APP_URL' \
+             RESEND_API_KEY='$RESEND_API_KEY' OTP_WEB_APP_URL='$OTP_WEB_APP_URL' DELETION_CONFIRM_BY_EMAIL='$DELETION_CONFIRM_BY_EMAIL' \
              GOOGLE_CLIENT_ID='$GOOGLE_CLIENT_ID' APPLE_CLIENT_ID='$APPLE_CLIENT_ID' \
              SOCIAL_SIGN_IN_ENABLED='$SOCIAL_SIGN_IN_ENABLED' APPLE_TEAM_ID='$APPLE_TEAM_ID' \
              APPLE_KEY_ID='$APPLE_KEY_ID' APPLE_PRIVATE_KEY='$APPLE_PRIVATE_KEY' \

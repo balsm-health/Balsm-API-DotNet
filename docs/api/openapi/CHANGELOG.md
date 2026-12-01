@@ -4,6 +4,17 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-01 — Deletion: email confirmation and immediate deletion (non-breaking)
+
+`POST /deletion/intake` response gains `confirmation` (`"email"` | `"none"`).
+With `Deletion:ConfirmByEmail` on (production), it is `"email"` and
+`grace_until` is `null` until the emailed link is confirmed; clients that read
+only `grace_until` must treat `null` as "awaiting email confirmation".
+New anonymous `GET /deletion/confirm?t=` (landing page) and `POST
+/deletion/confirm?t=` (redeems the single-use token; `200`, `410`, `429`).
+New authenticated `POST /deletion/immediate` (`204`; `404` unless
+`Deletion:AllowImmediate`, which production never sets).
+
 ## 2026-11-28 — Auth: social sign-in switch-off keeps existing users (non-breaking)
 
 `POST /auth/google` and `POST /auth/apple`: while `SocialSignIn:Enabled` is
