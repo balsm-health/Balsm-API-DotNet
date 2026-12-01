@@ -16,6 +16,7 @@ public sealed class DeletionConfirmationConfiguration : IEntityTypeConfiguration
         builder.Property(c => c.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(c => c.ExpiresAt).HasColumnName("expires_at").IsRequired();
         builder.Property(c => c.UsedAt).HasColumnName("used_at");
+        builder.Property(c => c.Language).HasColumnName("language").HasMaxLength(8).IsRequired().HasDefaultValue("en");
         builder.HasIndex(c => c.TokenHash).IsUnique();
         builder.HasIndex(c => c.UserId);
     }

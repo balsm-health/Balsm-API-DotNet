@@ -19,6 +19,37 @@ namespace Balsm.Deletion.Infrastructure.Migrations.Sqlite.Migrations
                 .HasDefaultSchema("public")
                 .HasAnnotation("ProductVersion", "10.0.5");
 
+            modelBuilder.Entity("Balsm.Deletion.Domain.Entities.DeletionAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("event");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("deletion_audit", "public", t =>
+                        {
+                            t.HasCheckConstraint("CK_deletion_audit_event", "event IN ('requested','resent','cancelled','confirmed','expired')");
+                        });
+                });
+
             modelBuilder.Entity("Balsm.Deletion.Domain.Entities.DeletionConfirmation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -33,6 +64,14 @@ namespace Balsm.Deletion.Infrastructure.Migrations.Sqlite.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("en")
+                        .HasColumnName("language");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
