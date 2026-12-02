@@ -15,12 +15,26 @@ namespace Balsm.Auth.Api;
 /// third-party token, so the client IP is the only key there is. As an MVC
 /// resource filter it runs before the action, including the
 /// <c>SocialSignIn:Enabled</c> gate: a disabled endpoint is still bounded.
+/// <c>GET /auth/providers</c> uses the same filter with its own bucket and a higher
+/// limit, so the app's start-up reads never eat the sign-in budget.
 /// The limit is loose enough for carrier-NAT addresses shared by many patients.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class SocialSignInRateLimitAttribute : Attribute, IAsyncResourceFilter
 {
     public const int Limit = 20;
+
+    private readonly string _bucket;
+    private readonly int _limit;
+
+    public SocialSignInRateLimitAttribute() : this("social", Limit) { }
+
+    public SocialSignInRateLimitAttribute(string bucket, int limit)
+    {
+        _bucket = bucket;
+        _limit = limit;
+    }
+
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
@@ -30,7 +44,7 @@ public sealed class SocialSignInRateLimitAttribute : Attribute, IAsyncResourceFi
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         var decision = await store
-            .TryConsumeAsync($"auth:social:ip:{ip}", Limit, Window, http.RequestAborted)
+            .TryConsumeAsync($"auth:{_bucket}:ip:{ip}", _limit, Window, http.RequestAborted)
             .ConfigureAwait(false);
 
         if (!decision.Allowed)

@@ -308,6 +308,33 @@ collection:
     modified: 1735689600000
     sortKey: -2000
   children:
+  - url: '{{ _.base_url }}/auth/providers'
+    name: GET /auth/providers
+    description: >-
+      Anonymous. Which social sign-in providers the app should offer:
+      {"data":{"apple":bool,"google":bool}}. A provider is true only while
+      SocialSignIn:Enabled is true and its client id (Apple:ClientId /
+      Google:ClientId) is set; while the feature is off it answers false/false
+      (200, not 404). Cache-Control public, max-age=300. Rate limited to 60
+      requests per 10 minutes per IP (429 RateLimitExceeded + Retry-After),
+      separate from the sign-in exchanges. Never exposes client ids.
+    meta:
+      id: req_auth_providers
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1050
+    method: GET
+    headers:
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
   - url: '{{ _.base_url }}/auth/google'
     name: POST /auth/google
     description: >-

@@ -11,6 +11,11 @@ Off by default: while `SocialSignIn:Enabled` is false, `/auth/apple` answers
 still signs in, and `/auth/apple/notifications` is still processed (it answers
 `404` only when `Apple:ClientId` is not configured).
 
+`GET /auth/providers` (anonymous, cached 5 minutes) tells the app which of Apple/Google
+to offer: `{"data":{"apple":bool,"google":bool}}`, each true only while
+`SocialSignIn:Enabled` is true and its client id is set. It is not behind the gate:
+off answers `false`/`false`.
+
 ```mermaid
 C4Context
   title Sign in with Apple — system context

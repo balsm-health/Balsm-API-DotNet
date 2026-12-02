@@ -4,6 +4,11 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-03 — Auth: `GET /auth/providers` — which social sign-in providers to offer (non-breaking, additive)
+
+New operation `GET /auth/providers` (anonymous) → `200 {"data":{"apple":bool,"google":bool}}`; a provider is `true` only while `SocialSignIn:Enabled` is true and its client id is set, `false`/`false` while the feature is off (never 404, never exposes client ids); `Cache-Control: public, max-age=300`; `429 RateLimitExceeded` (60 per 10 min per IP, own bucket) ([#PR](https://github.com/balsm-health/Balsm-API-DotNet/pull/PR))
+Consumer: `balsm_app` offered-providers rule ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#PR](https://github.com/balsm-health/Balsm-API-DotNet/pull/PR))
+
 ## 2026-12-01 — Auth: add email + password to an Apple/Google account; name at social sign-up (non-breaking, additive)
 
 New operations `Auth_StartEmailIdentity` — `POST /account/identities/email/start` `{email, language?}` → `200 {"data":{"expires_in_seconds":600}}` | `400 InvalidEmail` | `409 EmailInUse` / `ProviderAlreadyLinked` | `423 AccountLocked` | `429 RateLimitExceeded` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
