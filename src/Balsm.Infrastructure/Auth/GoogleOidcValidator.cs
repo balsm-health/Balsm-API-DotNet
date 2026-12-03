@@ -28,7 +28,9 @@ public class GoogleOidcValidator(IConfiguration configuration, ILogger<GoogleOid
             return new GoogleTokenPayload(
                 payload.Subject,
                 payload.Email?.ToLowerInvariant(),
-                payload.EmailVerified);
+                payload.EmailVerified,
+                payload.GivenName,
+                payload.FamilyName);
         }
         catch (InvalidJwtException ex)
         {
@@ -38,4 +40,7 @@ public class GoogleOidcValidator(IConfiguration configuration, ILogger<GoogleOid
     }
 }
 
-public sealed record GoogleTokenPayload(string Subject, string? Email, bool EmailVerified);
+/// <param name="GivenName">The token's <c>given_name</c> claim, when Google sent one.</param>
+/// <param name="FamilyName">The token's <c>family_name</c> claim, when Google sent one.</param>
+public sealed record GoogleTokenPayload(
+    string Subject, string? Email, bool EmailVerified, string? GivenName = null, string? FamilyName = null);

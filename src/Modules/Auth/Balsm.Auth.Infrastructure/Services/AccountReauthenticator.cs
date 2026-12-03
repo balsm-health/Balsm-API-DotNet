@@ -1,5 +1,6 @@
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
+using Balsm.Auth.Infrastructure.Handlers;
 using Balsm.Infrastructure.Auth;
 using Balsm.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -60,7 +61,7 @@ public sealed class AccountReauthenticator(
         if (string.IsNullOrWhiteSpace(proof.IdToken) || !HasProvider(identities, AppleProvider)) return false;
         var payload = await apple.ValidateAsync(proof.IdToken, ct).ConfigureAwait(false);
         return payload is not null &&
-               AppleOidcValidator.NonceMatches(proof.Nonce, payload.Nonce) &&
+               AppleIdentitySupport.NonceMatches(proof.Nonce, payload.Nonce) &&
                OwnsSubject(identities, AppleProvider, payload.Subject);
     }
 

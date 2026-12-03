@@ -64,6 +64,33 @@ public sealed class UserAccount : AggregateRoot
         if (phone is not null) Phone = phone;
         UpdatedAt = DateTime.UtcNow;
     }
+    /// <summary>Longest first or last name the profile stores (the column width).</summary>
+    public const int NameMaxLength = 64;
+
+    /// <summary>
+    /// Takes the name a sign-in provider gave at sign-up. Never replaces a name
+    /// already on the profile: when a first, last or display name is set, nothing
+    /// changes. Blank parts are skipped; each part is trimmed and cut to
+    /// <see cref="NameMaxLength"/>.
+    /// </summary>
+    public void SeedName(string? firstName, string? lastName)
+    {
+        if (!string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(LastName)
+            || !string.IsNullOrWhiteSpace(DisplayName))
+            return;
+        var first = Clean(firstName);
+        var last = Clean(lastName);
+        if (first is null && last is null) return;
+        UpdateProfile(firstName: first, lastName: last);
+    }
+
+    private static string? Clean(string? part)
+    {
+        var trimmed = part?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+        return trimmed.Length > NameMaxLength ? trimmed[..NameMaxLength].TrimEnd() : trimmed;
+    }
+
     public void ChangeCountry(string countryCode) { CountryCode = countryCode; UpdatedAt = DateTime.UtcNow; }
     public void ChangeLanguage(string language) { PreferredLanguage = language; UpdatedAt = DateTime.UtcNow; }
 

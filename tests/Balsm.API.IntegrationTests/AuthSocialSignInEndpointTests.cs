@@ -189,6 +189,69 @@ public sealed class AuthSocialSignInEndpointTests(LiteWebAppFactory factory)
         (await StateAsync(host, "google", sub)).IdentityExists.Should().BeTrue();
     }
 
+    private static async Task<(string? First, string? Last)> NameOfAsync(WebApplicationFactory<Program> host, Guid userId)
+    {
+        using var scope = host.Services.CreateScope();
+        var account = await scope.ServiceProvider.GetRequiredService<AccountDbContext>().UserAccounts.AsNoTracking()
+            .SingleAsync(a => a.Id == userId);
+        return (account.FirstName, account.LastName);
+    }
+
+    [Fact]
+    public async Task PostApple_NewAccountWithName_SavesNameToProfile()
+    {
+        using var host = Host(enabled: true, fakeProviders: true);
+        var sub = $"a-{Guid.NewGuid():N}";
+
+        var response = await host.CreateClient().PostAsJsonAsync("/auth/apple", new
+        {
+            id_token = sub,
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+            country_code = "EG",
+            nonce = RawNonce,
+            given_name = " Mona ",
+            family_name = "Hassan",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameOfAsync(host, await UserIdOfAsync(response))).Should().Be(("Mona", "Hassan"));
+    }
+
+    [Fact]
+    public async Task PostApple_ExistingAccountWithName_LeavesProfileAlone()
+    {
+        using var host = Host(enabled: true, fakeProviders: true);
+        var sub = $"a-{Guid.NewGuid():N}";
+        var userId = await SeedIdentityAsync(host, "apple", sub);
+
+        var response = await host.CreateClient().PostAsJsonAsync("/auth/apple", new
+        {
+            id_token = sub,
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+            country_code = "EG",
+            nonce = RawNonce,
+            given_name = "Mona",
+            family_name = "Hassan",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameOfAsync(host, userId)).Should().Be(((string?)null, (string?)null));
+    }
+
+    [Fact]
+    public async Task PostGoogle_NewAccount_SavesNameFromIdToken()
+    {
+        using var host = Host(enabled: true, fakeProviders: true);
+        var sub = $"g-{Guid.NewGuid():N}";
+
+        var response = await host.CreateClient().PostAsJsonAsync("/auth/google", SignInBody(sub));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameOfAsync(host, await UserIdOfAsync(response))).Should().Be(("Given", "Family"));
+    }
+
     [Theory]
     [InlineData("google")]
     [InlineData("apple")]
@@ -266,7 +329,7 @@ public sealed class AuthSocialSignInEndpointTests(LiteWebAppFactory factory)
         : GoogleOidcValidator(configuration, logger)
     {
         public override Task<GoogleTokenPayload?> ValidateAsync(string idToken, CancellationToken ct) =>
-            Task.FromResult<GoogleTokenPayload?>(new GoogleTokenPayload(idToken, null, false));
+            Task.FromResult<GoogleTokenPayload?>(new GoogleTokenPayload(idToken, null, false, "Given", "Family"));
     }
 
     /// Treats the ID token as the subject and binds it to <see cref="RawNonce"/>.

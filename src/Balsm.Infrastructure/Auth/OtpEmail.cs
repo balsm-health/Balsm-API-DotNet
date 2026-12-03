@@ -14,6 +14,11 @@ public enum OtpEmailKind
 
     /// <summary>Confirming it is them before their account is deleted.</summary>
     DeleteAccount,
+
+    /// <summary>Proving a mailbox before it is added as an email + password
+    /// sign-in method to the signed-in account. Code only: a sign-in link would
+    /// sign in, or create an account, with this address instead.</summary>
+    AddEmail,
 }
 
 /// <summary>A rendered code email: subject line and HTML body.</summary>
@@ -112,6 +117,26 @@ public static class OtpEmail
             Button: "المتابعة لحذف حسابي",
             LinkNote: "يعمل الرابط مرة واحدة، لمدة {0} دقائق.",
             IgnoreNote: "لم تطلب حذف حسابك؟ تجاهل هذه الرسالة وسيبقى حسابك كما هو. إذا تكرر ذلك، غيّر كلمة مرورك."),
+
+        // Code only: Button and LinkNote are never shown (see IsCodeOnly).
+        [(OtpEmailKind.AddEmail, "en")] = new(
+            Subject: "Confirm your email for Balsm",
+            Chip: "ADD EMAIL",
+            Title: "Add this email to your account",
+            Preheader: "Your confirmation code expires in {0} minutes and can only be used once.",
+            Intro: "Enter this code in the Balsm app to add this email and a password as a way to sign in to your Balsm.health account. Don't share it with anyone — not even Balsm staff.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "Didn't ask for this? You can safely ignore this email — nothing changes without this code."),
+        [(OtpEmailKind.AddEmail, "ar")] = new(
+            Subject: "تأكيد بريدك الإلكتروني في بلسم",
+            Chip: "إضافة بريد إلكتروني",
+            Title: "أضف هذا البريد إلى حسابك",
+            Preheader: "رمز التأكيد صالح لمدة {0} دقائق ولا يُستخدم إلا مرة واحدة.",
+            Intro: "أدخل هذا الرمز في تطبيق بلسم لإضافة هذا البريد الإلكتروني وكلمة مرور كطريقة لتسجيل الدخول إلى حسابك على بلسم. لا تشارك هذا الرمز مع أي شخص، بما في ذلك فريق بلسم.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "لم تطلب ذلك؟ يمكنك تجاهل هذه الرسالة بأمان — لن يتغير شيء دون هذا الرمز."),
     };
 
     private static readonly Dictionary<string, string> ExpiresLine = new()
@@ -119,6 +144,24 @@ public static class OtpEmail
         ["en"] = "Expires in {0} minutes",
         ["ar"] = "تنتهي صلاحية الرمز خلال {0} دقائق",
     };
+
+    private const string LinkStart = "<!--LINK_START-->";
+    private const string LinkEnd = "<!--LINK_END-->";
+
+    /// <summary>True when the email carries the code alone, with no sign-in link.</summary>
+    public static bool IsCodeOnly(OtpEmailKind kind) => kind == OtpEmailKind.AddEmail;
+
+    // The layout marks the "or" divider and the link button with LINK_START /
+    // LINK_END: a code-only email drops that block, every other keeps it.
+    private static string ShapeLinkBlock(string layout, bool codeOnly)
+    {
+        var start = layout.IndexOf(LinkStart, StringComparison.Ordinal);
+        var end = layout.IndexOf(LinkEnd, StringComparison.Ordinal);
+        if (start < 0 || end < start) return layout;
+        return codeOnly
+            ? layout[..start] + layout[(end + LinkEnd.Length)..]
+            : layout.Replace(LinkStart, string.Empty).Replace(LinkEnd, string.Empty);
+    }
 
     /// <summary>
     /// The template language for a client's language tag: Arabic for any
@@ -137,7 +180,7 @@ public static class OtpEmail
         var minutes = Digits(expiryMinutes, lang);
         string Text(string s) => WebUtility.HtmlEncode(s.Replace("{0}", minutes));
 
-        var html = layout
+        var html = ShapeLinkBlock(layout, IsCodeOnly(kind))
             .Replace("{{TITLE}}", Text(words.Title))
             .Replace("{{PREHEADER}}", Text(words.Preheader))
             .Replace("{{CHIP}}", Text(words.Chip))
@@ -165,8 +208,9 @@ public static class OtpEmail
         var minutes = Digits(expiryMinutes, lang);
         var expires = string.Format(CultureInfo.InvariantCulture, ExpiresLine[lang], minutes);
         var html = $"<p>{WebUtility.HtmlEncode(words.Title)}: <strong>{WebUtility.HtmlEncode(Spaced(code))}</strong></p>"
-                 + $"<p>{WebUtility.HtmlEncode(expires)}</p>"
-                 + $"<p><a href=\"{WebUtility.HtmlEncode(linkUrl)}\">{WebUtility.HtmlEncode(words.Button)}</a></p>";
+                 + $"<p>{WebUtility.HtmlEncode(expires)}</p>";
+        if (!IsCodeOnly(kind))
+            html += $"<p><a href=\"{WebUtility.HtmlEncode(linkUrl)}\">{WebUtility.HtmlEncode(words.Button)}</a></p>";
         return new OtpEmailMessage(words.Subject, html);
     }
 

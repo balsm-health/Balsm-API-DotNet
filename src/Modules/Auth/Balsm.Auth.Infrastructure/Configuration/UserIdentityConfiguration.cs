@@ -35,5 +35,8 @@ public sealed class UserIdentityConfiguration : IEntityTypeConfiguration<UserIde
         // too, but an address never ties them to anything, so they stay out.
         builder.HasIndex(x => x.EmailCanonical).IsUnique()
             .HasFilter("provider = 'email'");
+        // At most one Apple and one Google identity per user.
+        builder.HasIndex(x => new { x.UserId, x.Provider }).IsUnique()
+            .HasFilter("provider <> 'email'");
     }
 }
