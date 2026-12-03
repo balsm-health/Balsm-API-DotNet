@@ -52,7 +52,18 @@ public sealed record VerifyDeletionReauthCommand(Guid UserId, ReauthProof? Proof
 
 public enum DeletionReauthDecision { Allowed, Required, Failed, RateLimited }
 
-public sealed record DeletionReauthResult(DeletionReauthDecision Decision, int RetryAfterSeconds = 0);
+/// <param name="Methods">On <see cref="DeletionReauthDecision.Required"/>: what the account can re-authenticate with.</param>
+public sealed record DeletionReauthResult(
+    DeletionReauthDecision Decision, int RetryAfterSeconds = 0, IReadOnlyList<string>? Methods = null);
+
+/// <summary>Emails the caller a code to re-authenticate with (<c>email_code</c>).</summary>
+public sealed record SendDeletionReauthCodeCommand(Guid UserId, string? Language) : IRequest<DeletionReauthCodeResult>;
+
+public enum DeletionReauthCodeOutcome { Sent, NoEmailOnFile, RateLimited }
+
+/// <param name="SentTo">Masked address, e.g. <c>m***@p***.com</c>.</param>
+public sealed record DeletionReauthCodeResult(
+    DeletionReauthCodeOutcome Outcome, string? SentTo = null, int ExpiresInSeconds = 0, int RetryAfterSeconds = 0);
 
 /// <summary>Where the caller's deletion request stands.</summary>
 public sealed record GetDeletionStatusQuery(Guid UserId) : IRequest<DeletionStatus>;

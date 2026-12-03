@@ -19,7 +19,8 @@ Layers: `Api` → `Application` → `Domain` → `Infrastructure` (+ SQLite migr
 
 ## Request lifecycle (API)
 
-- `POST /deletion/intake` — re-authentication (`reauth`) unless device-only; with `Deletion:ConfirmByEmail` emails an en/ar confirm + cancel link, otherwise starts the grace period (`Deletion:GracePeriod`, default 7 days).
+- `POST /account/deletion/reauth-code` — emails a single-use code for `reauth` method `email_code` (to the email identity, else the Apple/Google sign-in email); 404 `NoEmailOnFile`, 429 after 3 per 15 minutes.
+- `POST /deletion/intake` — re-authentication (`reauth`) (`password` | `apple` | `google` | `email_code`; 403 `ReauthRequired` lists the account's `methods`) unless device-only; with `Deletion:ConfirmByEmail` emails an en/ar confirm + cancel link, otherwise starts the grace period (`Deletion:GracePeriod`, default 7 days).
 - `GET /account/deletion/status`, `POST /account/deletion/resend`, `POST /account/deletion/cancel-pending` — the app's view of a request awaiting email confirmation.
 - `GET|POST /deletion/confirm?token=` / `GET|POST /deletion/cancel?token=` — anonymous link endpoints (HTML, or JSON for the app).
 - `POST /deletion/cancel` (signed in) — cancel during the grace period.

@@ -86,6 +86,36 @@ public sealed class CancelPendingDeletionHandler(DeletionDbContext db, DeletionS
 }
 
 /// <summary>
+/// Emails a code for <c>email_code</c> re-authentication to the address on file
+/// (masked in the answer). At most <see cref="MaxPerWindow"/> per user per
+/// <see cref="Window"/>; an account with no email on file is refused before
+/// that budget is touched.
+/// </summary>
+public sealed class SendDeletionReauthCodeHandler(IAccountReauthenticator reauthenticator, IRateLimitStore rateLimits)
+    : IRequestHandler<SendDeletionReauthCodeCommand, DeletionReauthCodeResult>
+{
+    public const int MaxPerWindow = 3;
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+
+    public async Task<DeletionReauthCodeResult> Handle(SendDeletionReauthCodeCommand cmd, CancellationToken ct)
+    {
+        var methods = await reauthenticator.GetMethodsAsync(cmd.UserId, ct);
+        if (!methods.Contains(ReauthMethods.EmailCode))
+            return new DeletionReauthCodeResult(DeletionReauthCodeOutcome.NoEmailOnFile);
+
+        var decision = await rateLimits.TryConsumeAsync($"deletion-reauth-code:user:{cmd.UserId}", MaxPerWindow, Window, ct);
+        if (!decision.Allowed)
+            return new DeletionReauthCodeResult(DeletionReauthCodeOutcome.RateLimited, RetryAfterSeconds: decision.RetryAfterSeconds);
+
+        var delivery = await reauthenticator.SendEmailCodeAsync(cmd.UserId, cmd.Language, ct);
+        return delivery is null
+            ? new DeletionReauthCodeResult(DeletionReauthCodeOutcome.NoEmailOnFile)
+            : new DeletionReauthCodeResult(DeletionReauthCodeOutcome.Sent,
+                DeletionStatusReader.Mask(delivery.SentTo), delivery.ExpiresInSeconds);
+    }
+}
+
+/// <summary>
 /// Re-authentication in front of every deletion request. Only failures count
 /// towards the limit (<see cref="MaxFailures"/> per <see cref="Window"/> per
 /// user); once reached, proofs are not even checked until the window ends.
@@ -109,7 +139,8 @@ public sealed class VerifyDeletionReauthHandler(IAccountReauthenticator reauthen
             case ReauthOutcome.Verified:
                 return new DeletionReauthResult(DeletionReauthDecision.Allowed);
             case ReauthOutcome.Required:
-                return new DeletionReauthResult(DeletionReauthDecision.Required);
+                return new DeletionReauthResult(DeletionReauthDecision.Required,
+                    Methods: await reauthenticator.GetMethodsAsync(cmd.UserId, ct));
             default:
                 await rateLimits.TryConsumeAsync(key, MaxFailures, Window, ct);
                 return new DeletionReauthResult(DeletionReauthDecision.Failed);

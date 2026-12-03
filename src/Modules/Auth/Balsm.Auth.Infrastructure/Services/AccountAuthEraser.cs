@@ -22,6 +22,11 @@ public sealed class AccountAuthEraser(AuthDbContext db) : IAccountAuthEraser
                 .Where(t => t.UserId == userId)
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
+            // Pending re-authentication codes go too; they are not counted.
+            await db.ReauthChallenges
+                .Where(c => c.UserId == userId)
+                .ExecuteDeleteAsync(ct)
+                .ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return identities + tokens;
         }).ConfigureAwait(false);

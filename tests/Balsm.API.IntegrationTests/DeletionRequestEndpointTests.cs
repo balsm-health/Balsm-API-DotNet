@@ -6,6 +6,7 @@ using Balsm.Account.Domain.Entities;
 using Balsm.Account.Infrastructure.Data;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
+using Balsm.Auth.Infrastructure.Services;
 using Balsm.Deletion.Infrastructure.Services;
 using Balsm.Infrastructure.Auth;
 using FluentAssertions;
@@ -30,7 +31,8 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
     private const string Password = "correct horse battery";
 
     private WebApplicationFactory<Program> Host(
-        bool confirmByEmail = false, CapturingMailer? mailer = null, string? gracePeriod = null) =>
+        bool confirmByEmail = false, CapturingMailer? mailer = null, string? gracePeriod = null,
+        CapturingCodeMailer? codes = null) =>
         factory.WithWebHostBuilder(b =>
         {
             var settings = new Dictionary<string, string?>
@@ -53,6 +55,12 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
                     s.RemoveAll<IDeletionConfirmationMailer>();
                     s.AddSingleton<IDeletionConfirmationMailer>(mailer);
                 });
+            if (codes is not null)
+                b.ConfigureTestServices(s =>
+                {
+                    s.RemoveAll<IReauthCodeMailer>();
+                    s.AddSingleton<IReauthCodeMailer>(codes);
+                });
         });
 
     private static async Task<Guid> SeedAsync(WebApplicationFactory<Program> host, bool withPassword)
@@ -74,6 +82,21 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
         return account.Id;
     }
 
+    /// An account whose only identity is an email without a password (signs in by code).
+    private static async Task<Guid> SeedCodeOnlyEmailAsync(WebApplicationFactory<Program> host)
+    {
+        using var scope = host.Services.CreateScope();
+        var accountDb = scope.ServiceProvider.GetRequiredService<AccountDbContext>();
+        var account = UserAccount.Create("EG", "en");
+        accountDb.UserAccounts.Add(account);
+        await accountDb.SaveChangesAsync();
+        var authDb = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        // Unique per account: the hosts share one database and a mailbox signs in to one account.
+        authDb.UserIdentities.Add(UserIdentity.CreateEmail(account.Id, $"m{account.Id:N}@example.test"));
+        await authDb.SaveChangesAsync();
+        return account.Id;
+    }
+
     private static HttpClient Authed(WebApplicationFactory<Program> host, Guid userId)
     {
         var client = host.CreateClient();
@@ -89,6 +112,15 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
     {
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.GetProperty("data").Clone();
+    }
+
+    private static object WithEmailCode(string code) => new { reauth = new { method = "email_code", code } };
+
+    private static async Task<string[]> MethodsAsync(HttpResponseMessage response)
+    {
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return doc.RootElement.GetProperty("error").GetProperty("methods").EnumerateArray()
+            .Select(m => m.GetString()!).ToArray();
     }
 
     private static async Task<string> ErrorCodeAsync(HttpResponseMessage response)
@@ -131,6 +163,140 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
 
         (response.StatusCode, (await DataAsync(response)).GetProperty("confirmation").GetString())
             .Should().Be((HttpStatusCode.OK, "none"));
+    }
+
+    [Fact]
+    public async Task Intake_ReauthRequired_ListsPasswordAndEmailCode()
+    {
+        using var host = Host();
+        var userId = await SeedAsync(host, withPassword: true);
+
+        var response = await Authed(host, userId).PostAsync("/deletion/intake", content: null);
+
+        (response.StatusCode, await ErrorCodeAsync(response)).Should().Be((HttpStatusCode.Forbidden, "ReauthRequired"));
+        (await MethodsAsync(response)).Should().Equal("password", "email_code");
+    }
+
+    [Fact]
+    public async Task Intake_CodeOnlyEmailAccount_IsReauthRequiredWithEmailCode()
+    {
+        using var host = Host();
+        var userId = await SeedCodeOnlyEmailAsync(host);
+
+        var response = await Authed(host, userId).PostAsync("/deletion/intake", content: null);
+
+        (response.StatusCode, await ErrorCodeAsync(response)).Should().Be((HttpStatusCode.Forbidden, "ReauthRequired"));
+        (await MethodsAsync(response)).Should().Equal("email_code");
+    }
+
+    [Fact]
+    public async Task Intake_ReauthFailed_CarriesNoMethods()
+    {
+        using var host = Host();
+        var userId = await SeedAsync(host, withPassword: true);
+
+        var response = await Authed(host, userId).PostAsJsonAsync("/deletion/intake", WithPassword("wrong"));
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("error").TryGetProperty("methods", out _).Should().BeFalse();
+    }
+
+    // ── Re-authentication by emailed code ─────────────────────────────────
+
+    [Fact]
+    public async Task ReauthCode_WithoutToken_IsUnauthorized()
+    {
+        (await factory.CreateClient().PostAsync("/account/deletion/reauth-code", content: null))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ReauthCode_Sent_ReturnsMaskedAddressAndLifetime()
+    {
+        var codes = new CapturingCodeMailer();
+        using var host = Host(codes: codes);
+        var userId = await SeedCodeOnlyEmailAsync(host);
+        var client = Authed(host, userId);
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("ar-EG");
+
+        var response = await client.PostAsync("/account/deletion/reauth-code", content: null);
+        var data = await DataAsync(response);
+
+        (response.StatusCode, data.GetProperty("sent_to").GetString(), data.GetProperty("expires_in_seconds").GetInt32())
+            .Should().Be((HttpStatusCode.OK, "m***@e***.test", 600));
+        (codes.Last.Email, codes.Last.Language).Should().Be(($"m{userId:N}@example.test", "ar-EG"));
+    }
+
+    [Fact]
+    public async Task ReauthCode_DeviceOnlyAccount_IsNoEmailOnFile()
+    {
+        using var host = Host(codes: new CapturingCodeMailer());
+        var userId = await SeedAsync(host, withPassword: false);
+
+        var response = await Authed(host, userId).PostAsync("/account/deletion/reauth-code", content: null);
+
+        (response.StatusCode, await ErrorCodeAsync(response)).Should().Be((HttpStatusCode.NotFound, "NoEmailOnFile"));
+    }
+
+    [Fact]
+    public async Task ReauthCode_FourthWithinFifteenMinutes_IsRateLimited()
+    {
+        using var host = Host(codes: new CapturingCodeMailer());
+        var userId = await SeedCodeOnlyEmailAsync(host);
+        var client = Authed(host, userId);
+        for (var i = 0; i < 3; i++)
+            (await client.PostAsync("/account/deletion/reauth-code", content: null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await client.PostAsync("/account/deletion/reauth-code", content: null);
+
+        (response.StatusCode, response.Headers.Contains("Retry-After")).Should().Be((HttpStatusCode.TooManyRequests, true));
+    }
+
+    [Fact]
+    public async Task Intake_RightEmailCode_IsAcceptedOnce()
+    {
+        var codes = new CapturingCodeMailer();
+        using var host = Host(codes: codes);
+        var userId = await SeedCodeOnlyEmailAsync(host);
+        var client = Authed(host, userId);
+        await client.PostAsync("/account/deletion/reauth-code", content: null);
+
+        var accepted = await client.PostAsJsonAsync("/deletion/intake", WithEmailCode(codes.Last.Code));
+        await client.PostAsync("/deletion/cancel", content: null);
+        var reused = await client.PostAsJsonAsync("/deletion/intake", WithEmailCode(codes.Last.Code));
+
+        (accepted.StatusCode, reused.StatusCode, await ErrorCodeAsync(reused))
+            .Should().Be((HttpStatusCode.OK, HttpStatusCode.Forbidden, "ReauthFailed"));
+    }
+
+    [Fact]
+    public async Task Intake_WrongEmailCodes_CountTowardsTheFailureLimit()
+    {
+        var codes = new CapturingCodeMailer();
+        using var host = Host(codes: codes);
+        var userId = await SeedCodeOnlyEmailAsync(host);
+        var client = Authed(host, userId);
+        await client.PostAsync("/account/deletion/reauth-code", content: null);
+        var wrong = codes.Last.Code == "000000" ? "111111" : "000000";
+        for (var i = 0; i < 5; i++) await client.PostAsJsonAsync("/deletion/intake", WithEmailCode(wrong));
+
+        var response = await client.PostAsJsonAsync("/deletion/intake", WithEmailCode(codes.Last.Code));
+
+        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Immediate_RightEmailCode_IsNoContent()
+    {
+        var codes = new CapturingCodeMailer();
+        using var host = Host(codes: codes);
+        var userId = await SeedCodeOnlyEmailAsync(host);
+        var client = Authed(host, userId);
+        await client.PostAsync("/account/deletion/reauth-code", content: null);
+
+        var response = await client.PostAsJsonAsync("/deletion/immediate", WithEmailCode(codes.Last.Code));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     // ── Configured grace period ───────────────────────────────────────────
@@ -341,6 +507,18 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
         var response = await client.PostAsync("/deletion/cancel", content: null);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    public sealed class CapturingCodeMailer : IReauthCodeMailer
+    {
+        private readonly List<(string Email, string Code, string Language)> _sent = [];
+        public (string Email, string Code, string Language) Last { get { lock (_sent) return _sent[^1]; } }
+
+        public Task SendAsync(string email, string code, string? language, CancellationToken ct)
+        {
+            lock (_sent) _sent.Add((email, code, language ?? string.Empty));
+            return Task.CompletedTask;
+        }
     }
 
     public sealed class CapturingMailer : IDeletionConfirmationMailer

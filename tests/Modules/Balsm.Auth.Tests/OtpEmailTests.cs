@@ -74,6 +74,19 @@ public sealed class OtpEmailTests
     }
 
     [Fact]
+    public void Re_authenticating_before_deletion_sends_the_code_alone_as_a_warning()
+    {
+        var en = OtpEmail.Render(Layout("en"), OtpEmailKind.DeletionReauth, "en", "482913", Link, 10, 2026).Html;
+        var ar = OtpEmail.Render(Layout("ar"), OtpEmailKind.DeletionReauth, "ar", "482913", Link, 10, 2026).Html;
+
+        // The code proves it is the account holder; no link signs anyone in.
+        OtpEmail.IsCodeOnly(OtpEmailKind.DeletionReauth).Should().BeTrue();
+        en.Should().Contain("delete your Balsm.health account").And.NotContain("href=\"https://api.example.test");
+        ar.Should().Contain("حذف حسابك").And.NotContain("href=\"https://api.example.test");
+        en.Should().Contain("#FDF5DC", "the deletion chip is amber, as for the other deletion email");
+    }
+
+    [Fact]
     public void Subjects_differ_by_purpose_and_language()
     {
         var subjects = Every().Select(row =>

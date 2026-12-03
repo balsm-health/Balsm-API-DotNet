@@ -108,6 +108,13 @@ public sealed class DeletionRequestLifecycleTests : IDisposable
     private Task<DeletionReauthResult> ReauthAsync(Guid userId, ReauthProof? proof) =>
         new VerifyDeletionReauthHandler(_reauth, _rateLimits).Handle(new VerifyDeletionReauthCommand(userId, proof), CancellationToken.None);
 
+    private Task<DeletionReauthCodeResult> SendReauthCodeAsync(Guid userId, string? language = "en") =>
+        new SendDeletionReauthCodeHandler(_reauth, _rateLimits)
+            .Handle(new SendDeletionReauthCodeCommand(userId, language), CancellationToken.None);
+
+    private void Offers(Guid userId, params string[] methods) =>
+        _reauth.GetMethodsAsync(userId, Arg.Any<CancellationToken>()).Returns(methods);
+
     private string LastToken() => Uri.UnescapeDataString(_sent[^1].Confirm.Split("token=")[1]);
 
     private async Task<string[]> AuditAsync(Guid userId) =>
@@ -399,6 +406,86 @@ public sealed class DeletionRequestLifecycleTests : IDisposable
             await ReauthAsync(userId, new ReauthProof("password", "right"));
 
         (await ReauthAsync(userId, new ReauthProof("password", "right"))).Decision.Should().Be(DeletionReauthDecision.Allowed);
+    }
+
+    [Fact]
+    public async Task Reauth_Required_ListsTheAccountsMethods()
+    {
+        var userId = Guid.NewGuid();
+        _reauth.VerifyAsync(userId, Arg.Any<ReauthProof?>(), Arg.Any<CancellationToken>()).Returns(ReauthOutcome.Required);
+        Offers(userId, "password", "apple", "email_code");
+
+        var result = await ReauthAsync(userId, null);
+
+        (result.Decision, result.Methods).Should().BeEquivalentTo(
+            (DeletionReauthDecision.Required, new[] { "password", "apple", "email_code" }),
+            o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task Reauth_WrongEmailCodes_CountTowardsTheSameLimit()
+    {
+        var userId = Guid.NewGuid();
+        _reauth.VerifyAsync(userId, Arg.Any<ReauthProof?>(), Arg.Any<CancellationToken>()).Returns(ReauthOutcome.Failed);
+        for (var i = 0; i < VerifyDeletionReauthHandler.MaxFailures; i++)
+            await ReauthAsync(userId, new ReauthProof("email_code", Code: "000000"));
+
+        (await ReauthAsync(userId, new ReauthProof("password", "right"))).Decision
+            .Should().Be(DeletionReauthDecision.RateLimited);
+    }
+
+    // ── Re-authentication code ────────────────────────────────────────────
+
+    [Fact]
+    public async Task ReauthCode_NoEmailOnFile_IsNoEmailOnFileAndSendsNothing()
+    {
+        var userId = Guid.NewGuid();
+        Offers(userId, "apple");
+
+        (await SendReauthCodeAsync(userId)).Outcome.Should().Be(DeletionReauthCodeOutcome.NoEmailOnFile);
+        await _reauth.DidNotReceiveWithAnyArgs().SendEmailCodeAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task ReauthCode_Sent_ReturnsMaskedAddressAndLifetimeInTheRequestLanguage()
+    {
+        var userId = Guid.NewGuid();
+        Offers(userId, "apple", "email_code");
+        _reauth.SendEmailCodeAsync(userId, "ar", Arg.Any<CancellationToken>())
+            .Returns(new ReauthCodeDelivery("mona@privaterelay.appleid.com", 600));
+
+        var result = await SendReauthCodeAsync(userId, "ar");
+
+        (result.Outcome, result.SentTo, result.ExpiresInSeconds)
+            .Should().Be((DeletionReauthCodeOutcome.Sent, "m***@p***.com", 600));
+    }
+
+    [Fact]
+    public async Task ReauthCode_AddressGoneWhileSending_IsNoEmailOnFile()
+    {
+        var userId = Guid.NewGuid();
+        Offers(userId, "email_code");
+        _reauth.SendEmailCodeAsync(userId, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns((ReauthCodeDelivery?)null);
+
+        (await SendReauthCodeAsync(userId)).Outcome.Should().Be(DeletionReauthCodeOutcome.NoEmailOnFile);
+    }
+
+    [Fact]
+    public async Task ReauthCode_FourthWithinFifteenMinutes_IsRateLimited()
+    {
+        var userId = Guid.NewGuid();
+        Offers(userId, "email_code");
+        _reauth.SendEmailCodeAsync(userId, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new ReauthCodeDelivery("mona@gmail.com", 600));
+        for (var i = 0; i < SendDeletionReauthCodeHandler.MaxPerWindow; i++)
+            (await SendReauthCodeAsync(userId)).Outcome.Should().Be(DeletionReauthCodeOutcome.Sent);
+
+        var result = await SendReauthCodeAsync(userId);
+
+        (result.Outcome, result.RetryAfterSeconds > 0).Should().Be((DeletionReauthCodeOutcome.RateLimited, true));
+        await _reauth.Received(SendDeletionReauthCodeHandler.MaxPerWindow)
+            .SendEmailCodeAsync(userId, Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        SendDeletionReauthCodeHandler.Window.Should().Be(TimeSpan.FromMinutes(15));
     }
 
     private sealed class FakeTime(DateTimeOffset now) : TimeProvider

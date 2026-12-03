@@ -48,6 +48,14 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
+            if (kind == OtpEmailKind.DeletionReauth)
+            {
+                // This code guards account deletion: it never reaches a log,
+                // not even in dev (use Otp:DevCode there instead).
+                logger.LogWarning("Resend not configured — deletion re-authentication code not sent");
+                return;
+            }
+
             // Dev/test only: no email provider configured, so surface the code
             // in logs to keep the OTP flow usable end-to-end. In production the
             // Resend key is set and this branch never runs. Logs the code only —

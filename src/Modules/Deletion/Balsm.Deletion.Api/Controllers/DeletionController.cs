@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 
 namespace Balsm.Deletion.Api.Controllers;
 
@@ -27,9 +28,9 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
 
     /// <summary>Requests deletion of the caller's account.</summary>
     /// <remarks>
-    /// Requires re-authentication (<c>reauth</c>) unless the account has no
-    /// identity to re-enter (device-only, or an email identity without a
-    /// password). The email is written in the language of <c>Accept-Language</c>
+    /// Requires re-authentication (<c>reauth</c>) unless the account is
+    /// device-only; a 403 <c>ReauthRequired</c> lists the account's
+    /// <c>methods</c>. The email is written in the language of <c>Accept-Language</c>
     /// (<c>ar*</c> → Arabic, otherwise English). <c>confirmation</c>: <c>"email"</c>
     /// = a single-use link was emailed and the grace period starts when it is
     /// confirmed (<c>grace_until</c> is null until then); <c>"none"</c> = the grace
@@ -37,13 +38,13 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
     /// may name a reason, never the country.
     /// </remarks>
     /// <response code="200">Requested.</response>
-    /// <response code="403"><c>ReauthRequired</c> (no proof sent) or <c>ReauthFailed</c>.</response>
+    /// <response code="403"><c>ReauthRequired</c> (no proof sent; lists <c>methods</c>) or <c>ReauthFailed</c>.</response>
     /// <response code="429">Too many failed re-authentications (5 per 15 minutes); <c>Retry-After</c>.</response>
     [HttpPost("intake")]
     [EndpointName("Deletion_Intake")]
     [EndpointSummary("Request deletion of the caller's account")]
     [ProducesResponseType<IntakeResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ReauthErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Intake(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] IntakeRequest? req, CancellationToken ct)
@@ -87,6 +88,36 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
             ResendDeletionOutcome.Resent => Ok(DeletionStatusResponse.From(result.Status!)),
             ResendDeletionOutcome.RateLimited => TooManyRequests(result.RetryAfterSeconds),
             _ => NotFound(new ErrorResponse(new ErrorBody("NoPendingConfirmation"))),
+        };
+    }
+
+    /// <summary>Emails the caller a code to re-authenticate a deletion with (<c>email_code</c>).</summary>
+    /// <remarks>
+    /// Sends a single-use six-digit code (10 minutes) to the account's email:
+    /// its email identity, else the Apple/Google sign-in email (an Apple private
+    /// relay address included). In the language of <c>Accept-Language</c>
+    /// (<c>ar*</c> → Arabic, otherwise English); the email carries no sign-in
+    /// link. A new code replaces the previous one. Then send
+    /// <c>{"reauth":{"method":"email_code","code":"123456"}}</c> with intake or
+    /// immediate; wrong codes count towards the 5-per-15-minutes re-auth limit.
+    /// </remarks>
+    /// <response code="200">Sent; the masked address and the code's lifetime.</response>
+    /// <response code="404"><c>NoEmailOnFile</c>: the account has no email address.</response>
+    /// <response code="429">More than 3 codes in 15 minutes; <c>Retry-After</c>.</response>
+    [HttpPost("/account/deletion/reauth-code")]
+    [EndpointName("Deletion_SendReauthCode")]
+    [EndpointSummary("Email a re-authentication code before deleting the account")]
+    [ProducesResponseType<ReauthCodeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendReauthCode(CancellationToken ct)
+    {
+        var result = await mediator.Send(new SendDeletionReauthCodeCommand(CurrentUserId, RequestLanguage()), ct);
+        return result.Outcome switch
+        {
+            DeletionReauthCodeOutcome.Sent => Ok(new ReauthCodeResponse(new ReauthCodeData(result.SentTo!, result.ExpiresInSeconds))),
+            DeletionReauthCodeOutcome.RateLimited => TooManyRequests(result.RetryAfterSeconds),
+            _ => NotFound(new ErrorResponse(new ErrorBody("NoEmailOnFile"))),
         };
     }
 
@@ -252,7 +283,7 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
     /// </remarks>
     /// <response code="204">The account is erased.</response>
     /// <response code="401">No valid access token.</response>
-    /// <response code="403"><c>ReauthRequired</c> or <c>ReauthFailed</c>.</response>
+    /// <response code="403"><c>ReauthRequired</c> (lists <c>methods</c>) or <c>ReauthFailed</c>.</response>
     /// <response code="404">This server does not offer immediate deletion.</response>
     /// <response code="429">Too many failed re-authentications; <c>Retry-After</c>.</response>
     /// <response code="500">The account's auth data could not be erased; the account was kept.</response>
@@ -261,7 +292,7 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
     [EndpointSummary("Delete the caller's account immediately (dev/staging only)")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ReauthErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
@@ -281,14 +312,17 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
 
     private async Task<IActionResult?> ReauthGateAsync(ReauthRequest? reauth, CancellationToken ct)
     {
-        var proof = reauth is null ? null : new ReauthProof(reauth.Method, reauth.Password, reauth.IdToken, reauth.Nonce);
+        var proof = reauth is null
+            ? null
+            : new ReauthProof(reauth.Method, reauth.Password, reauth.IdToken, reauth.Nonce, reauth.Code);
         var result = await mediator.Send(new VerifyDeletionReauthCommand(CurrentUserId, proof), ct);
         return result.Decision switch
         {
             DeletionReauthDecision.Allowed => null,
-            DeletionReauthDecision.Required => StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(new ErrorBody("ReauthRequired"))),
+            DeletionReauthDecision.Required => StatusCode(StatusCodes.Status403Forbidden,
+                new ReauthErrorResponse(new ReauthErrorBody("ReauthRequired", result.Methods ?? []))),
             DeletionReauthDecision.RateLimited => TooManyRequests(result.RetryAfterSeconds),
-            _ => StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(new ErrorBody("ReauthFailed"))),
+            _ => StatusCode(StatusCodes.Status403Forbidden, new ReauthErrorResponse(new ReauthErrorBody("ReauthFailed"))),
         };
     }
 
@@ -346,20 +380,22 @@ public sealed class DeletionController(IMediator mediator, IConfiguration config
 }
 
 /// <summary>Proof of a recent sign-in. Never logged.</summary>
-/// <param name="Method"><c>password</c> (email accounts), <c>apple</c> or <c>google</c>.</param>
+/// <param name="Method">One of the <c>methods</c> a 403 <c>ReauthRequired</c> lists: <c>password</c>, <c>apple</c>, <c>google</c> or <c>email_code</c>.</param>
 /// <param name="Password">For <c>password</c>.</param>
 /// <param name="IdToken">For <c>apple</c> / <c>google</c>: a fresh ID token whose <c>sub</c> is one of the account's identities.</param>
 /// <param name="Nonce">For <c>apple</c>: the raw nonce; the token's <c>nonce</c> claim must be its SHA-256 hex.</param>
-public sealed record ReauthRequest(string? Method, string? Password = null, string? IdToken = null, string? Nonce = null)
+/// <param name="Code">For <c>email_code</c>: the six-digit code from <c>POST /account/deletion/reauth-code</c>. Single use.</param>
+public sealed record ReauthRequest(
+    string? Method, string? Password = null, string? IdToken = null, string? Nonce = null, string? Code = null)
 {
     public override string ToString() => $"ReauthRequest {{ Method = {Method} }}";
 }
 
 /// <param name="CountryCode">Accepted for older clients and ignored when the account has a country.</param>
-/// <param name="Reauth">Required unless the account has no identity to re-authenticate with.</param>
+/// <param name="Reauth">Required unless the account is device-only.</param>
 public sealed record IntakeRequest(string? CountryCode = null, string? ReasonCode = null, ReauthRequest? Reauth = null);
 
-/// <param name="Reauth">Required unless the account has no identity to re-authenticate with.</param>
+/// <param name="Reauth">Required unless the account is device-only.</param>
 public sealed record ImmediateDeletionRequest(ReauthRequest? Reauth = null);
 
 /// <summary>The emailed link token, for the app's JSON calls.</summary>
@@ -383,5 +419,21 @@ public sealed record DeletionStatusResponse(DeletionStatusData Data)
         new(new DeletionStatusData(s.State, s.EmailSentTo, s.ExpiresAt, s.GraceUntil));
 }
 
+/// <param name="SentTo">Masked address the code went to, e.g. <c>m***@p***.com</c>.</param>
+/// <param name="ExpiresInSeconds">The code's lifetime (600).</param>
+public sealed record ReauthCodeData(string SentTo, int ExpiresInSeconds);
+public sealed record ReauthCodeResponse(ReauthCodeData Data);
+
 public sealed record ErrorBody(string Code);
 public sealed record ErrorResponse(ErrorBody Error);
+
+/// <param name="Code"><c>ReauthRequired</c> or <c>ReauthFailed</c>.</param>
+/// <param name="Methods">
+/// With <c>ReauthRequired</c> only: what this account can re-authenticate with, in this order —
+/// <c>password</c> (an email identity with a password), <c>apple</c>, <c>google</c> (linked identities),
+/// <c>email_code</c> (any email on file, an Apple/Google sign-in email included). Absent otherwise.
+/// </param>
+public sealed record ReauthErrorBody(
+    string Code,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Methods = null);
+public sealed record ReauthErrorResponse(ReauthErrorBody Error);
