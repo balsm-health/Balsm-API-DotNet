@@ -10,6 +10,8 @@ public sealed class DeletionDbContext(
     IDomainEventDispatcher domainEventDispatcher) : BaseDbContext(options, domainEventDispatcher)
 {
     public DbSet<DeletionLog> DeletionLogs { get; set; } = null!;
+    public DbSet<DeletionConfirmation> DeletionConfirmations { get; set; } = null!;
+    public DbSet<DeletionAudit> DeletionAudits { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

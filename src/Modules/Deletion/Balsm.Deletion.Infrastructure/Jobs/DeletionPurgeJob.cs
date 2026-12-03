@@ -2,11 +2,14 @@ using Balsm.Account.Domain.Entities;
 using Balsm.CareTeam.Infrastructure.Data;
 using Balsm.Account.Infrastructure.Data;
 using Balsm.Deletion.Infrastructure.Data;
+using Balsm.Deletion.Infrastructure.Services;
 using Balsm.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 using NCrontab;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,14 +17,20 @@ using System.Text;
 namespace Balsm.Deletion.Infrastructure.Jobs;
 
 /// <summary>
-/// Nightly job that hard-purges accounts past their deletion grace period. FR-032.
+/// Hard-purges accounts past their deletion grace period. FR-032. Runs on
+/// <c>Deletion:PurgeCron</c> (UTC; nightly at 04:00 unless configured — staging
+/// and local runs use every minute to match their short grace period).
 /// Releases username reservations; retains deletion_log for 2 years (purge_at).
+///
+/// Runs never overlap within an instance: the loop awaits each run before it
+/// computes the next occurrence, so a run longer than the interval just skips
+/// the occurrences it covered.
 /// </summary>
 public sealed class DeletionPurgeJob : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DeletionPurgeJob> _logger;
-    private const string DefaultCron = "0 4 * * *"; // 04:00 UTC nightly
+    private readonly string _cron;
 
     /// <summary>
     /// How long past the grace period a failed Apple revoke keeps the account
@@ -29,23 +38,27 @@ public sealed class DeletionPurgeJob : BackgroundService
     /// </summary>
     internal static readonly TimeSpan AppleRevokeRetryWindow = TimeSpan.FromDays(5);
 
-    public DeletionPurgeJob(IServiceScopeFactory scopeFactory, ILogger<DeletionPurgeJob> logger)
+    public DeletionPurgeJob(
+        IServiceScopeFactory scopeFactory, ILogger<DeletionPurgeJob> logger, IOptions<DeletionOptions>? options = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _cron = options?.Value.PurgeCron ?? DeletionOptions.DefaultPurgeCron;
     }
+
+    /// <summary>Time from <paramref name="now"/> (UTC) to the next occurrence of <paramref name="cron"/>.</summary>
+    internal static TimeSpan DelayUntilNextRun(string cron, DateTime now) =>
+        CrontabSchedule.Parse(cron).GetNextOccurrence(now) - now;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var schedule = CrontabSchedule.Parse(DefaultCron);
-
         while (!stoppingToken.IsCancellationRequested)
         {
             var now = DateTime.UtcNow;
-            var next = schedule.GetNextOccurrence(now);
-            var delay = next - now;
+            var delay = DelayUntilNextRun(_cron, now);
+            var next = now + delay;
 
-            _logger.LogInformation("Next deletion purge run at {Next:u} (in {Delay:hh\\:mm\\:ss})", next, delay);
+            _logger.LogDebug("Next deletion purge run at {Next:u} (in {Delay:hh\\:mm\\:ss})", next, delay);
 
             try
             {
@@ -87,42 +100,26 @@ public sealed class DeletionPurgeJob : BackgroundService
 
         if (expired.Count == 0)
         {
-            _logger.LogInformation("Deletion purge: no accounts past grace period");
+            _logger.LogDebug("Deletion purge: no accounts past grace period");
             return;
         }
 
         _logger.LogInformation("Deletion purge: purging {Count} accounts", expired.Count);
 
+        var purger = new AccountPurger(scope.ServiceProvider, _logger);
         var kept = 0;
         foreach (var account in expired)
         {
-            // Release username so it can be reclaimed
-            var reservation = await accountDb.UsernameReservations
-                .FirstOrDefaultAsync(r => r.UserId == account.Id && r.ReleasedAt == null, ct);
-            if (reservation is not null)
-                reservation.Release();
-
-            // Cloud PHI mirror: care-team rows and their audit trail (FR-512).
-            await PurgeCareTeamAsync(careTeamDb, account.Id, ct);
-
-            // Auth data: revoke the Apple grant (and record the outcome on the
-            // deletion log) before erasing the identities that hold its token.
-            // Resolved inside the guard so an Auth wiring failure skips only
-            // these steps, never the erasure above.
             // If the Apple revoke failed inside the retry window, or the auth
             // data could not be erased, the account is kept, still
             // DELETION_REQUESTED, so tomorrow's run retries it; the other
             // erasers are idempotent.
             var giveUpOnRevoke = account.DeletionGraceUntil!.Value + AppleRevokeRetryWindow < now;
-            if (!await EraseAuthAsync(scope.ServiceProvider, deletionDb, account.Id, giveUpOnRevoke, ct))
+            if (!await purger.PurgeAsync(account, giveUpOnRevoke, ct))
             {
                 _logger.LogWarning("Deletion purge: auth data not erased for user {UserId}; account kept for retry", account.Id);
                 kept++;
-                continue;
             }
-
-            // Hard-delete the account record (GDPR right-to-erasure)
-            accountDb.UserAccounts.Remove(account);
         }
 
         await accountDb.SaveChangesAsync(ct);
@@ -140,74 +137,6 @@ public sealed class DeletionPurgeJob : BackgroundService
         }
 
         _logger.LogInformation("Deletion purge complete: purged {Count} accounts, kept {Kept} for retry", expired.Count - kept, kept);
-    }
-
-    /// <summary>
-    /// Returns true when the account's auth data is gone. A failed Apple revoke
-    /// is recorded as failed_retrying and keeps the auth data (the identity
-    /// holds the only copy of the token) unless <paramref name="giveUpOnRevoke"/>,
-    /// when it is recorded as failed_final and the auth data is erased.
-    /// </summary>
-    private async Task<bool> EraseAuthAsync(
-        IServiceProvider services, DeletionDbContext deletionDb, Guid userId, bool giveUpOnRevoke, CancellationToken ct)
-    {
-        var retryRevoke = false;
-        try
-        {
-            var revoker = services.GetRequiredService<IAppleGrantRevoker>();
-            string status;
-            try
-            {
-                status = await revoker.RevokeForAccountAsync(userId, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Apple revoke threw for user {UserId}", userId);
-                status = "failed";
-            }
-
-            var logStatus = ToLogStatus(status, giveUpOnRevoke);
-            retryRevoke = logStatus == "failed_retrying";
-
-            // Persist the outcome now: the Apple call cannot be undone, so the
-            // record of it must not depend on a later save succeeding.
-            var hash = ComputeHash(userId);
-            var log = await deletionDb.DeletionLogs.FirstOrDefaultAsync(l => l.UserIdHash == hash, ct);
-            if (log is null)
-            {
-                _logger.LogWarning("Deletion purge: no deletion log for user {UserId}; Apple revoke status {Status} not recorded",
-                    userId, status);
-            }
-            else
-            {
-                // A retry sees no identity or token (already erased or revoked):
-                // keep the status an earlier run recorded instead of overwriting
-                // it. failed_retrying still moves on to succeeded or failed_final.
-                if (!(logStatus == "not_applicable" && log.AppleRevokeStatus is not null))
-                {
-                    log.SetAppleRevokeStatus(logStatus);
-                    await deletionDb.SaveChangesAsync(ct);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Apple revoke step failed for user {UserId}", userId);
-        }
-
-        if (retryRevoke) return false;
-
-        try
-        {
-            var eraser = services.GetRequiredService<IAccountAuthEraser>();
-            await eraser.EraseForAccountAsync(userId, ct);
-            return true;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Auth erasure failed for user {UserId}", userId);
-            return false;
-        }
     }
 
     /// <summary>

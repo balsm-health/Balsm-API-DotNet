@@ -62,6 +62,13 @@ public static class DependencyInjection
             RequireSocialSignInAudiences(configuration);
         }
 
+        // Emailed deletion confirmation without an email sender would leave
+        // every deletion request waiting on a link that never arrives.
+        if (configuration.GetValue("Deletion:ConfirmByEmail", false))
+        {
+            RequireDeletionEmailSender(configuration);
+        }
+
         // Rate-limit counters + HybridCache L2: Redis when configured (Cloud, shared across
         // replicas), in-process otherwise (Standalone). Same switch pattern as Database:Provider.
         var redisConnectionString = configuration["Redis:ConnectionString"];
@@ -132,6 +139,22 @@ public static class DependencyInjection
         services.AddHostedService<AuditRetentionJob>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Fail fast when deletion is confirmed by email but no email sender
+    /// (<c>Resend:ApiKey</c>) is configured. Only called when
+    /// <c>Deletion:ConfirmByEmail</c> is true.
+    /// </summary>
+    internal static void RequireDeletionEmailSender(IConfiguration configuration)
+    {
+        if (string.IsNullOrWhiteSpace(configuration["Resend:ApiKey"]))
+        {
+            throw new InvalidOperationException(
+                "Deletion confirmation by email is not configured: Resend:ApiKey missing while " +
+                "Deletion:ConfirmByEmail is true. Set Resend__ApiKey (RESEND_API_KEY), or turn " +
+                "Deletion__ConfirmByEmail off.");
+        }
     }
 
     /// <summary>

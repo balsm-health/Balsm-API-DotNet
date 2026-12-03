@@ -42,4 +42,16 @@ public sealed class InMemoryRateLimitStore(IMemoryCache cache) : IRateLimitStore
 
         return ValueTask.FromResult(new RateLimitDecision(true, 0));
     }
+
+    public ValueTask<RateLimitDecision> PeekAsync(string key, int limit, CancellationToken ct = default)
+    {
+        if (cache.TryGetValue(key, out Counter? counter) && counter is not null &&
+            Volatile.Read(ref counter.Count) >= limit && counter.Expires > DateTimeOffset.UtcNow)
+        {
+            var retryAfterSeconds = Math.Max(1, (int)(counter.Expires - DateTimeOffset.UtcNow).TotalSeconds);
+            return ValueTask.FromResult(new RateLimitDecision(false, retryAfterSeconds));
+        }
+
+        return ValueTask.FromResult(new RateLimitDecision(true, 0));
+    }
 }
