@@ -227,6 +227,33 @@ public sealed class AppleRevokePurgeTests : IDisposable
         (await StatusOfAsync(userId)).Should().Be("failed_retrying");
     }
 
+    /// <summary>Starts a 5-minute grace period (staging) that began <paramref name="minutesAgo"/> minutes ago.</summary>
+    private async Task<Guid> SeedFiveMinuteGraceAsync(int minutesAgo)
+    {
+        using var scope = _sp.CreateScope();
+        var accountDb = scope.ServiceProvider.GetRequiredService<AccountDbContext>();
+        var deletionDb = scope.ServiceProvider.GetRequiredService<DeletionDbContext>();
+        var account = UserAccount.Create("EG", "en");
+        accountDb.UserAccounts.Add(account);
+        Balsm.Deletion.Infrastructure.Handlers.IntakeDeletionHandler.StartGracePeriod(
+            account, deletionDb, null, null, DateTime.UtcNow.AddMinutes(-minutesAgo), TimeSpan.FromMinutes(5));
+        await accountDb.SaveChangesAsync();
+        await deletionDb.SaveChangesAsync();
+        return account.Id;
+    }
+
+    [Fact]
+    public async Task Purge_AfterShortGracePeriodEnds_PurgesTheAccount()
+    {
+        var ended = await SeedFiveMinuteGraceAsync(minutesAgo: 6);
+        var running = await SeedFiveMinuteGraceAsync(minutesAgo: 4);
+
+        await Job().PurgeAsync(CancellationToken.None);
+
+        (await AccountsAsync(ended)).State.Should().BeNull();
+        (await AccountsAsync(running)).State.Should().Be(DeletionState.DELETION_REQUESTED);
+    }
+
     private sealed class FakeAuthEraser(Func<Func<Guid, Task<string?>>> status) : IAccountAuthEraser
     {
         public List<Guid> Erased { get; } = [];

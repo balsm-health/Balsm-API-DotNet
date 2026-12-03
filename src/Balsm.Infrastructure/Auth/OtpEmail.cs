@@ -19,6 +19,10 @@ public enum OtpEmailKind
     /// sign-in method to the signed-in account. Code only: a sign-in link would
     /// sign in, or create an account, with this address instead.</summary>
     AddEmail,
+
+    /// <summary>Re-authenticating a signed-in account before it is deleted.
+    /// Code only: the code proves the account holder, and no link signs anyone in.</summary>
+    DeletionReauth,
 }
 
 /// <summary>A rendered code email: subject line and HTML body.</summary>
@@ -56,7 +60,8 @@ public static class OtpEmail
     private static readonly Tone Calm = new("#E4F0FF", "#08407A", "#1283FF");
     private static readonly Tone Danger = new("#FDF5DC", "#7A5A0F", "#D44A3C");
 
-    private static Tone ToneFor(OtpEmailKind kind) => kind == OtpEmailKind.DeleteAccount ? Danger : Calm;
+    private static Tone ToneFor(OtpEmailKind kind) =>
+        kind is OtpEmailKind.DeleteAccount or OtpEmailKind.DeletionReauth ? Danger : Calm;
 
     // {0} is the number of minutes, already in the language's digits.
     private static readonly Dictionary<(OtpEmailKind, string), Words> Copy = new()
@@ -137,6 +142,26 @@ public static class OtpEmail
             Button: string.Empty,
             LinkNote: string.Empty,
             IgnoreNote: "لم تطلب ذلك؟ يمكنك تجاهل هذه الرسالة بأمان — لن يتغير شيء دون هذا الرمز."),
+
+        // Code only: Button and LinkNote are never shown (see IsCodeOnly).
+        [(OtpEmailKind.DeletionReauth, "en")] = new(
+            Subject: "Your code to delete your Balsm account",
+            Chip: "ACCOUNT DELETION",
+            Title: "Confirm it's you",
+            Preheader: "Your confirmation code expires in {0} minutes and can only be used once.",
+            Intro: "Enter this code in the Balsm app to confirm that you want to delete your Balsm.health account. Don't share it with anyone — not even Balsm staff.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "Didn't ask to delete your account? Ignore this email and your account stays as it is — nothing is deleted without this code."),
+        [(OtpEmailKind.DeletionReauth, "ar")] = new(
+            Subject: "رمز حذف حسابك في بلسم",
+            Chip: "حذف الحساب",
+            Title: "تأكيد هويتك",
+            Preheader: "رمز التأكيد صالح لمدة {0} دقائق ولا يُستخدم إلا مرة واحدة.",
+            Intro: "أدخل هذا الرمز في تطبيق بلسم لتأكيد رغبتك في حذف حسابك على بلسم. لا تشارك هذا الرمز مع أي شخص، بما في ذلك فريق بلسم.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "لم تطلب حذف حسابك؟ تجاهل هذه الرسالة وسيبقى حسابك كما هو — لن يُحذف شيء دون هذا الرمز."),
     };
 
     private static readonly Dictionary<string, string> ExpiresLine = new()
@@ -149,7 +174,7 @@ public static class OtpEmail
     private const string LinkEnd = "<!--LINK_END-->";
 
     /// <summary>True when the email carries the code alone, with no sign-in link.</summary>
-    public static bool IsCodeOnly(OtpEmailKind kind) => kind == OtpEmailKind.AddEmail;
+    public static bool IsCodeOnly(OtpEmailKind kind) => kind is OtpEmailKind.AddEmail or OtpEmailKind.DeletionReauth;
 
     // The layout marks the "or" divider and the link button with LINK_START /
     // LINK_END: a code-only email drops that block, every other keeps it.

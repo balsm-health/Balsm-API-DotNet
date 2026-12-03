@@ -155,6 +155,21 @@ public sealed class AppleGrantRevokerTests : IDisposable
         (await _db.UserRefreshTokens.AsNoTracking().Where(t => t.UserId == survivor).CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task EraseForAccount_DeletesTheAccountsReauthCodes_LeavesOtherUsers()
+    {
+        var doomed = await AddAppleIdentityAsync("r-1");
+        var survivor = await AddAppleIdentityAsync("r-2");
+        _db.ReauthChallenges.AddRange(
+            ReauthChallenge.Create(doomed, "hash-1", DateTime.UtcNow.AddMinutes(10)),
+            ReauthChallenge.Create(survivor, "hash-2", DateTime.UtcNow.AddMinutes(10)));
+        await _db.SaveChangesAsync();
+
+        await new AccountAuthEraser(_db).EraseForAccountAsync(doomed);
+
+        (await _db.ReauthChallenges.AsNoTracking().Select(c => c.UserId).ToListAsync()).Should().Equal(survivor);
+    }
+
     private sealed class FakeClient(bool configured, AppleRevokeOutcome outcome, bool throws = false)
         : AppleTokenClient(null!, new ConfigurationBuilder().Build(), NullLogger<AppleTokenClient>.Instance)
     {

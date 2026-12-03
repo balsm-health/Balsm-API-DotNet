@@ -359,6 +359,12 @@ builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAppleGrantRevoker,
     Balsm.Auth.Infrastructure.Services.AppleGrantRevoker>();
 builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountAuthEraser,
     Balsm.Auth.Infrastructure.Services.AccountAuthEraser>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountEmailLookup,
+    Balsm.Auth.Infrastructure.Services.AccountEmailLookup>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountReauthenticator,
+    Balsm.Auth.Infrastructure.Services.AccountReauthenticator>();
+builder.Services.AddScoped<Balsm.Auth.Infrastructure.Services.IReauthCodeMailer,
+    Balsm.Auth.Infrastructure.Services.ReauthCodeMailer>();
 builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IDeletedAccountRegistry,
     Balsm.Deletion.Infrastructure.Services.DeletedAccountRegistry>();
 

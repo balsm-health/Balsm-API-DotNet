@@ -47,4 +47,31 @@ public sealed class RedisRateLimitStore(IConnectionMultiplexer redis, ILogger<Re
             return new RateLimitDecision(true, 0);
         }
     }
+
+    // Returns 0 when under the limit, remaining window in milliseconds when it is used up.
+    private const string PeekScript = """
+        local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+        if count >= tonumber(ARGV[1]) then
+            return redis.call('PTTL', KEYS[1])
+        end
+        return 0
+        """;
+
+    public async ValueTask<RateLimitDecision> PeekAsync(string key, int limit, CancellationToken ct = default)
+    {
+        try
+        {
+            var result = (long)await redis.GetDatabase().ScriptEvaluateAsync(
+                PeekScript, new RedisKey[] { key }, new RedisValue[] { limit }).ConfigureAwait(false);
+            // PTTL is -1/-2 for a key without expiry or a missing key: treat as open.
+            return result <= 0
+                ? new RateLimitDecision(true, 0)
+                : new RateLimitDecision(false, Math.Max(1, (int)Math.Ceiling(result / 1000.0)));
+        }
+        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+        {
+            logger.LogError(ex, "Redis rate-limit store unavailable — failing open");
+            return new RateLimitDecision(true, 0);
+        }
+    }
 }

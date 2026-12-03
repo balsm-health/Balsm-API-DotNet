@@ -9,6 +9,52 @@ and a migration note.
 New operation `GET /auth/providers` (anonymous) → `200 {"data":{"apple":bool,"google":bool}}`; a provider is `true` only while `SocialSignIn:Enabled` is true and its client id is set, `false`/`false` while the feature is off (never 404, never exposes client ids); `Cache-Control: public, max-age=300`; `429 RateLimitExceeded` (60 per 10 min per IP, own bucket) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
 Consumer: `balsm_app` offered-providers rule ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
 
+## 2026-12-03 — Deletion: re-authenticate by emailed code; `ReauthRequired` lists methods (breaking for code-only email accounts)
+
+New operation `Deletion_SendReauthCode` — `POST /account/deletion/reauth-code` (authenticated) emails a single-use six-digit code (10 minutes; a new one replaces the last) to the account's email identity, else its Apple/Google sign-in email (Apple private relay included), en/ar by `Accept-Language`, no sign-in link → `200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}}` | `404 NoEmailOnFile` | `429 RateLimitExceeded` + `Retry-After` after 3 per 15 minutes per user [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`reauth` on `POST /deletion/intake` and `POST /deletion/immediate` accepts `{"method":"email_code","code":"123456"}`; wrong codes count towards the existing 5-per-15-minutes failure limit [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`403 ReauthRequired` now lists what the account can use: `{"error":{"code":"ReauthRequired","methods":["password","apple","google","email_code"]}}` (`password` only with a password set, `apple`/`google` only when linked, `email_code` whenever an email is on file); `ReauthFailed` carries no `methods` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Breaking: email accounts without a password are no longer exempt and get `403 ReauthRequired` with `methods: ["email_code"]`; only device-only accounts are exempt. Migration: build the re-auth sheet from `methods` and offer "Email me a code" for `email_code` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Consumer: `balsm_app` delete-account re-auth sheet ([balsm_app#185](https://github.com/balsm-health/balsm_app/pull/185)) [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: configurable grace period (non-breaking)
+
+No contract change. `grace_until` (intake, confirm, status) is now
+`Deletion:GracePeriod` after confirmation instead of a fixed 7 days: 7 days in
+production, 5 minutes on staging and local dev, where the purge runs every
+minute. Clients must show `grace_until` rather than assume 7 days. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: status, resend, re-authentication, cancel link (breaking for intake/immediate)
+
+New authenticated `GET /account/deletion/status` (`state`: `none` |
+`awaiting_email_confirmation` | `scheduled`; masked `email_sent_to`,
+`expires_at`, `grace_until`), `POST /account/deletion/resend` (`200`; `404
+NoPendingConfirmation`; `429` after 3 per hour) and `POST
+/account/deletion/cancel-pending` (`200`, `state: none`). [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Breaking: `POST /deletion/intake` and `POST /deletion/immediate` require a
+`reauth` object (`password` | `apple` with `id_token` + `nonce` | `google` with
+`id_token`) unless the account has no identity to re-enter; `403
+ReauthRequired` / `ReauthFailed`, `429` after 5 failures in 15 minutes.
+Migration: the app shows a re-auth sheet before deleting. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+New anonymous `GET|POST /deletion/cancel?token=` (emailed "Didn't request
+this?" link); `POST /deletion/cancel` without a token still cancels the signed-in
+caller's grace period. `POST /deletion/confirm` answers JSON (`200` status
+shape, `410 LinkExpired|LinkInvalid`) when the request sends or accepts
+`application/json`, and takes the token as `token` (query or JSON body; `t`
+still accepted). Emailed links now use `?token=`. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Consumer: `balsm_app` delete-account screen and universal-link handler. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: email confirmation and immediate deletion (non-breaking)
+
+`POST /deletion/intake` response gains `confirmation` (`"email"` | `"none"`).
+With `Deletion:ConfirmByEmail` on (production), it is `"email"` and
+`grace_until` is `null` until the emailed link is confirmed; clients that read
+only `grace_until` must treat `null` as "awaiting email confirmation".
+New anonymous `GET /deletion/confirm?t=` (landing page) and `POST
+/deletion/confirm?t=` (redeems the single-use token; `200`, `410`, `429`).
+New authenticated `POST /deletion/immediate` (`204`; `404` unless
+`Deletion:AllowImmediate`, which production never sets). [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
 ## 2026-12-01 — Auth: add email + password to an Apple/Google account; name at social sign-up (non-breaking, additive)
 
 New operations `Auth_StartEmailIdentity` — `POST /account/identities/email/start` `{email, language?}` → `200 {"data":{"expires_in_seconds":600}}` | `400 InvalidEmail` | `409 EmailInUse` / `ProviderAlreadyLinked` | `423 AccountLocked` | `429 RateLimitExceeded` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
