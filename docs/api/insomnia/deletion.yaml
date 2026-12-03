@@ -99,13 +99,14 @@ collection:
       sortKey: -1000
     method: POST
     description: |-
-      Requires re-authentication in "reauth" unless the account is device-only (or an
-      email account without a password):
+      Requires re-authentication in "reauth" unless the account is device-only:
         {"reauth":{"method":"password","password":"…"}}
         {"reauth":{"method":"apple","id_token":"…","nonce":"<raw nonce>"}}
         {"reauth":{"method":"google","id_token":"…"}}
-      403 {"error":{"code":"ReauthRequired"}} / {"error":{"code":"ReauthFailed"}};
-      429 after 5 failed re-authentications in 15 minutes.
+        {"reauth":{"method":"email_code","code":"123456"}}   (code from POST /account/deletion/reauth-code)
+      403 {"error":{"code":"ReauthRequired","methods":["password","apple","google","email_code"]}}
+      (only the methods this account has) / {"error":{"code":"ReauthFailed"}};
+      429 after 5 failed re-authentications (wrong codes included) in 15 minutes.
       Accept-Language picks the confirmation email language (ar* → Arabic, else English).
       200 {"data":{"grace_until":null,"confirmation":"email"}} when a link was emailed.
     headers:
@@ -328,6 +329,38 @@ collection:
       value: 00000000-0000-0000-0000-000000000004
     - name: X-Correlation-Id
       value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/deletion/reauth-code'
+    name: POST /account/deletion/reauth-code
+    meta:
+      id: req_account_deletion_reauth_code
+      created: 1764720000000
+      modified: 1764720000000
+      sortKey: -850
+    method: POST
+    description: |-
+      Authenticated. Emails a single-use 6-digit code (10 minutes) for re-authenticating a
+      deletion, to the account's email: its email identity, else the Apple/Google sign-in
+      email (Apple private relay included). Accept-Language picks en/ar; no sign-in link.
+      A new code replaces the previous one. Then send
+      {"reauth":{"method":"email_code","code":"123456"}} with intake or immediate.
+      200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}};
+      404 {"error":{"code":"NoEmailOnFile"}};
+      429 {"error":{"code":"RateLimitExceeded"}} + Retry-After after 3 per 15 minutes.
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    - name: Accept-Language
+      value: en
     settings:
       renderRequestBody: true
       encodeUrl: true

@@ -640,8 +640,76 @@
         },
         "type": "object"
       },
+      "ReauthCodeData": {
+        "properties": {
+          "expires_in_seconds": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "sent_to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent_to",
+          "expires_in_seconds"
+        ],
+        "type": "object"
+      },
+      "ReauthCodeResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReauthCodeData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "ReauthErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ReauthErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ReauthErrorBody"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
       "ReauthRequest": {
         "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "id_token": {
             "type": [
               "null",
@@ -1290,6 +1358,77 @@
           }
         },
         "summary": "Cancel an account-deletion request still awaiting email confirmation",
+        "tags": [
+          "Deletion"
+        ]
+      }
+    },
+    "/account/deletion/reauth-code": {
+      "post": {
+        "operationId": "Deletion_SendReauthCode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthCodeResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthCodeResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthCodeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Email a re-authentication code before deleting the account",
         "tags": [
           "Deletion"
         ]
@@ -4504,17 +4643,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               }
             },
@@ -4655,17 +4794,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ReauthErrorResponse"
                 }
               }
             },

@@ -4,6 +4,14 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-03 — Deletion: re-authenticate by emailed code; `ReauthRequired` lists methods (breaking for code-only email accounts)
+
+New operation `Deletion_SendReauthCode` — `POST /account/deletion/reauth-code` (authenticated) emails a single-use six-digit code (10 minutes; a new one replaces the last) to the account's email identity, else its Apple/Google sign-in email (Apple private relay included), en/ar by `Accept-Language`, no sign-in link → `200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}}` | `404 NoEmailOnFile` | `429 RateLimitExceeded` + `Retry-After` after 3 per 15 minutes per user [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`reauth` on `POST /deletion/intake` and `POST /deletion/immediate` accepts `{"method":"email_code","code":"123456"}`; wrong codes count towards the existing 5-per-15-minutes failure limit [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`403 ReauthRequired` now lists what the account can use: `{"error":{"code":"ReauthRequired","methods":["password","apple","google","email_code"]}}` (`password` only with a password set, `apple`/`google` only when linked, `email_code` whenever an email is on file); `ReauthFailed` carries no `methods` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Breaking: email accounts without a password are no longer exempt and get `403 ReauthRequired` with `methods: ["email_code"]`; only device-only accounts are exempt. Migration: build the re-auth sheet from `methods` and offer "Email me a code" for `email_code` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Consumer: `balsm_app` delete-account re-auth sheet ([balsm_app#185](https://github.com/balsm-health/balsm_app/pull/185)) [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
 ## 2026-12-01 — Deletion: configurable grace period (non-breaking)
 
 No contract change. `grace_until` (intake, confirm, status) is now
