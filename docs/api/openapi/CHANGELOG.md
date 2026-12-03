@@ -4,6 +4,11 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-03 — Auth: `GET /auth/providers` — which social sign-in providers to offer (non-breaking, additive)
+
+New operation `GET /auth/providers` (anonymous) → `200 {"data":{"apple":bool,"google":bool}}`; a provider is `true` only while `SocialSignIn:Enabled` is true and its client id is set, `false`/`false` while the feature is off (never 404, never exposes client ids); `Cache-Control: public, max-age=300`; `429 RateLimitExceeded` (60 per 10 min per IP, own bucket) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
+Consumer: `balsm_app` offered-providers rule ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
+
 ## 2026-12-03 — Deletion: re-authenticate by emailed code; `ReauthRequired` lists methods (breaking for code-only email accounts)
 
 New operation `Deletion_SendReauthCode` — `POST /account/deletion/reauth-code` (authenticated) emails a single-use six-digit code (10 minutes; a new one replaces the last) to the account's email identity, else its Apple/Google sign-in email (Apple private relay included), en/ar by `Accept-Language`, no sign-in link → `200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}}` | `404 NoEmailOnFile` | `429 RateLimitExceeded` + `Retry-After` after 3 per 15 minutes per user [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)

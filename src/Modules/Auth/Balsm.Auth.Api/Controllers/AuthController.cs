@@ -65,6 +65,33 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         }
     }
 
+    /// <summary>
+    /// Which social sign-in providers the app should offer. A provider is on only
+    /// while <c>SocialSignIn:Enabled</c> is true and its client id is set; nothing
+    /// else is exposed. Not behind the <c>SocialSignIn:Enabled</c> gate: while the
+    /// feature is off it answers <c>false</c>/<c>false</c> rather than 404, so the
+    /// app can tell "switched off" from "older server" (which 404s).
+    /// </summary>
+    // GET /auth/providers
+    [HttpGet("providers")]
+    [AllowAnonymous]
+    [SocialSignInRateLimit("providers", 60)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    public IActionResult Providers()
+    {
+        var enabled = SocialSignInEnabled;
+        Response.Headers.CacheControl = "public, max-age=300";
+        return Ok(new
+        {
+            data = new
+            {
+                apple = enabled && !string.IsNullOrWhiteSpace(configuration["Apple:ClientId"]),
+                google = enabled && !string.IsNullOrWhiteSpace(configuration["Google:ClientId"]),
+            },
+        });
+    }
+
     // POST /auth/google  (T073b)
     [HttpPost("google")]
     [AllowAnonymous]
