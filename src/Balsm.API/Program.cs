@@ -448,7 +448,7 @@ app.MapBalsmOpenApi();
 
 if (!isStandalone)
 {
-    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Railway, etc.)
+    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Traefik)
     // that forwards plain HTTP with X-Forwarded-Proto: https. Honor it so the
     // app sees the real scheme; otherwise UseHttpsRedirection 307s every request
     // into a redirect loop. KnownNetworks/KnownProxies are cleared because the
