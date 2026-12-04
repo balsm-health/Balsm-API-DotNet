@@ -30,10 +30,11 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         return (code, codeHash, linkToken, linkTokenHash, DateTime.UtcNow.AddMinutes(ExpiryMinutes));
     }
 
-    // Constant-time comparison to prevent timing attacks
+    // Constant-time comparison to prevent timing attacks. The submitted code
+    // is read as typed or pasted from the email ("482 913"); see OtpCode.
     public bool Verify(string submittedCode, string storedHash)
     {
-        var submittedHash = ComputeHash(submittedCode);
+        var submittedHash = ComputeHash(OtpCode.Normalize(submittedCode));
         return CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(submittedHash),
             Encoding.UTF8.GetBytes(storedHash));
