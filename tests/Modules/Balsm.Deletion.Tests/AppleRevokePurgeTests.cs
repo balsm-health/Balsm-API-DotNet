@@ -36,6 +36,7 @@ public sealed class AppleRevokePurgeTests : IDisposable
         services.AddDbContext<DeletionDbContext>(o => o.UseSqlite(_deletionConn));
         services.AddDbContext<CareTeamDbContext>(o => o.UseSqlite(_careConn));
         services.AddSingleton<IAppleGrantRevoker>(_revoker);
+        services.AddSingleton(Substitute.For<IAccountFamilyLinkEraser>());
         _authEraser = new FakeAuthEraser(() => StatusOfAsync);
         services.AddScoped<IAccountAuthEraser>(_ =>
             _resolveFails ? throw new InvalidOperationException("not wired") : _authEraser);
