@@ -62,6 +62,10 @@ public sealed class ExchangeGoogleTokenHandler(
         authDb.UserRefreshTokens.Add(UserRefreshToken.Create(userId, refreshHash, cmd.DeviceId, DateTime.UtcNow.AddDays(30)));
         await authDb.SaveChangesAsync(ct);
 
+        // A new account also signs in by email at the address Google verified.
+        // An unverified address is never one: it would sign in whoever typed it.
+        if (isNew) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, payload.EmailVerified ? email : null, ct);
+
         return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
     }
 }

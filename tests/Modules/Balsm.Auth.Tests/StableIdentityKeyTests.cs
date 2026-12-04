@@ -220,7 +220,7 @@ public sealed class StableIdentityKeyTests : IDisposable
 
         second.IsNewUser.Should().BeFalse();
         second.UserId.Should().Be(first.UserId);
-        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync();
+        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "google");
         identity.EmailNormalized.Should().Be("new.name@gmail.com");
         identity.EmailCanonical.Should().Be("newname@gmail.com");
     }
@@ -234,7 +234,7 @@ public sealed class StableIdentityKeyTests : IDisposable
         await GoogleHandler(new GoogleTokenPayload("g-sub-4", "new@example.com", false))
             .Handle(GoogleCommand(), CancellationToken.None);
 
-        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync();
+        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "google");
         identity.EmailNormalized.Should().Be("new@example.com");
         identity.EmailConfirmedAt.Should().BeNull();
     }
@@ -248,7 +248,7 @@ public sealed class StableIdentityKeyTests : IDisposable
         await AppleHandler(new AppleTokenPayload("a-sub-4", "new@icloud.com", false, false, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
-        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync();
+        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
         identity.EmailConfirmedAt.Should().BeNull();
     }
 
@@ -261,7 +261,7 @@ public sealed class StableIdentityKeyTests : IDisposable
         await GoogleHandler(new GoogleTokenPayload("g-sub-5", "same@example.com", false))
             .Handle(GoogleCommand(), CancellationToken.None);
 
-        (await _db.UserIdentities.AsNoTracking().SingleAsync()).EmailConfirmedAt.Should().NotBeNull();
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "google")).EmailConfirmedAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class StableIdentityKeyTests : IDisposable
 
         second.IsNewUser.Should().BeFalse();
         second.UserId.Should().Be(first.UserId);
-        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync();
+        var identity = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
         identity.EmailNormalized.Should().Be("me@icloud.com");
     }
 
@@ -410,6 +410,151 @@ public sealed class StableIdentityKeyTests : IDisposable
                 reader.IsDBNull(2) ? null : reader.GetString(2)));
         }
         return rows;
+    }
+
+    // ── Email sign-in for new social accounts ─────────────────────────────
+
+    [Fact]
+    public async Task GoogleSignUp_VerifiedEmail_AlsoCreatesPasswordlessEmailIdentity()
+    {
+        var result = await GoogleHandler(new GoogleTokenPayload("g-new-1", "New.User@Gmail.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        var identities = await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == result.UserId).ToListAsync();
+        identities.Select(i => i.Provider).Should().BeEquivalentTo(["google", "email"]);
+        var email = identities.Single(i => i.Provider == UserIdentity.EmailProvider);
+        email.ProviderSubject.Should().Be(email.Id.ToString());
+        email.EmailNormalized.Should().Be("new.user@gmail.com");
+        email.EmailCanonical.Should().Be("newuser@gmail.com");
+        email.EmailConfirmedAt.Should().NotBeNull();
+        email.HasPassword.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GoogleSignUp_UnverifiedEmail_CreatesOnlyGoogleIdentity()
+    {
+        var result = await GoogleHandler(new GoogleTokenPayload("g-new-2", "unverified@example.com", false))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        (await _db.UserIdentities.AsNoTracking().Select(i => i.Provider).ToListAsync())
+            .Should().Equal("google");
+    }
+
+    [Fact]
+    public async Task GoogleSignUp_NoEmail_CreatesOnlyGoogleIdentity()
+    {
+        await GoogleHandler(new GoogleTokenPayload("g-new-3", null, false))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        (await _db.UserIdentities.AsNoTracking().Select(i => i.Provider).ToListAsync())
+            .Should().Equal("google");
+    }
+
+    [Fact]
+    public async Task AppleSignUp_PrivateRelayEmail_AlsoCreatesEmailIdentity()
+    {
+        var result = await AppleHandler(new AppleTokenPayload("a-new-1", "abc123@privaterelay.appleid.com", true, true, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        var identities = await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == result.UserId).ToListAsync();
+        identities.Select(i => i.Provider).Should().BeEquivalentTo(["apple", "email"]);
+        var email = identities.Single(i => i.Provider == UserIdentity.EmailProvider);
+        email.EmailNormalized.Should().Be("abc123@privaterelay.appleid.com");
+        email.EmailConfirmedAt.Should().NotBeNull();
+        email.HasPassword.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AppleSignUp_NoEmail_CreatesOnlyAppleIdentity()
+    {
+        await AppleHandler(new AppleTokenPayload("a-new-2", null, false, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (await _db.UserIdentities.AsNoTracking().Select(i => i.Provider).ToListAsync())
+            .Should().Equal("apple");
+    }
+
+    [Fact]
+    public async Task SocialSignIn_ReturningUser_AddsNoEmailIdentity()
+    {
+        // An account that predates the rule: only the Google identity.
+        var account = UserAccount.Create(countryCode: "EG", preferredLanguage: "ar-EG");
+        _accountDb.UserAccounts.Add(account);
+        await _accountDb.SaveChangesAsync();
+        _db.UserIdentities.Add(UserIdentity.Create(account.Id, "google", "g-old-1", "old.user@gmail.com"));
+        await _db.SaveChangesAsync();
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-old-1", "old.user@gmail.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeFalse();
+        result.UserId.Should().Be(account.Id);
+        (await _db.UserIdentities.AsNoTracking().Select(i => i.Provider).ToListAsync())
+            .Should().Equal("google");
+    }
+
+    [Fact]
+    public async Task GoogleSignUp_MailboxOwnedByAnotherAccount_SkipsEmailAndStillSignsIn()
+    {
+        var other = await SeedEmailIdentityAsync("taken@gmail.com");
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-new-4", "Ta.Ken@gmail.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        result.UserId.Should().NotBe(other);
+        result.AccessToken.Should().NotBeNullOrEmpty();
+        (await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == result.UserId).Select(i => i.Provider).ToListAsync())
+            .Should().Equal("google");
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == UserIdentity.EmailProvider))
+            .UserId.Should().Be(other);
+    }
+
+    [Fact]
+    public async Task AppleSignUp_MailboxOwnedByAnotherAccount_SkipsEmailAndStillSignsIn()
+    {
+        var other = await SeedEmailIdentityAsync("me@icloud.com");
+
+        var result = await AppleHandler(new AppleTokenPayload("a-new-3", "me@icloud.com", true, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        result.UserId.Should().NotBe(other);
+        (await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == result.UserId).Select(i => i.Provider).ToListAsync())
+            .Should().Equal("apple");
+    }
+
+    [Fact]
+    public async Task GoogleSignUp_ThenEmailCodeSignIn_OpensSameAccount()
+    {
+        var social = await GoogleHandler(new GoogleTokenPayload("g-new-5", "same.person@gmail.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+        var code = await SeedChallengeAsync("SamePerson@gmail.com");
+
+        var signIn = await VerifyHandler().Handle(
+            new VerifyOtpCommand("SamePerson@gmail.com", code, TestDeviceId, "test"), CancellationToken.None);
+
+        signIn.IsNewUser.Should().BeFalse();
+        signIn.UserId.Should().Be(social.UserId);
+        (await _db.UserIdentities.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GoogleSignUp_ThenSetPassword_PasswordSignInOpensSameAccount()
+    {
+        var social = await GoogleHandler(new GoogleTokenPayload("g-new-6", "pw.user@example.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        await new SetPasswordHandler(_db, new PasswordHasher())
+            .Handle(new SetPasswordCommand(social.UserId, "correct horse"), CancellationToken.None);
+        var signIn = await new PasswordSignInHandler(_db, new PasswordHasher(), new JwtService(_config)).Handle(
+            new PasswordSignInCommand("pw.user@example.com", "correct horse", TestDeviceId, "test"), CancellationToken.None);
+
+        signIn.IsSuccess.Should().BeTrue();
+        signIn.Value!.UserId.Should().Be(social.UserId);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

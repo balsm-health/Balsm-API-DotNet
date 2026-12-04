@@ -76,7 +76,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
 
         await Handler(Payload("a-sub-1"), client).Handle(Command(code: "code-1"), CancellationToken.None);
 
-        var stored = (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleRefreshTokenCiphertext;
+        var stored = (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleRefreshTokenCiphertext;
         stored.Should().NotBeNull();
         stored.Should().NotEqual(Encoding.UTF8.GetBytes("r-1"));
         _cipher.Decrypt(stored!).Should().Be("r-1");
@@ -92,7 +92,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
         await Handler(Payload("a-sub-1"), new FakeAppleTokenClient(true, "r-2"))
             .Handle(Command(code: "code-2"), CancellationToken.None);
 
-        var stored = (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleRefreshTokenCiphertext;
+        var stored = (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleRefreshTokenCiphertext;
         _cipher.Decrypt(stored!).Should().Be("r-2");
     }
 
@@ -104,7 +104,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
 
         result.AccessToken.Should().NotBeNullOrEmpty();
         result.RefreshToken.Should().NotBeNullOrEmpty();
-        (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleRefreshTokenCiphertext.Should().BeNull();
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleRefreshTokenCiphertext.Should().BeNull();
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
             .Handle(Command(code: "code-1"), CancellationToken.None);
 
         result.AccessToken.Should().NotBeNullOrEmpty();
-        (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleRefreshTokenCiphertext.Should().BeNull();
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleRefreshTokenCiphertext.Should().BeNull();
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
         await Handler(Payload("a-sub-1"), client).Handle(Command(code: "code-1"), CancellationToken.None);
 
         client.ExchangedCodes.Should().BeEmpty();
-        (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleRefreshTokenCiphertext.Should().BeNull();
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleRefreshTokenCiphertext.Should().BeNull();
     }
 
     [Fact]
@@ -167,10 +167,10 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     {
         var before = DateTime.UtcNow;
         await Handler(Payload("a-sub-1"), new FakeAppleTokenClient(false, null)).Handle(Command(), CancellationToken.None);
-        var first = (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleConsentAt;
+        var first = (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleConsentAt;
 
         await Handler(Payload("a-sub-1"), new FakeAppleTokenClient(false, null)).Handle(Command(), CancellationToken.None);
-        var second = (await _db.UserIdentities.AsNoTracking().SingleAsync()).AppleConsentAt;
+        var second = (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple")).AppleConsentAt;
 
         first.Should().NotBeNull().And.BeOnOrAfter(before);
         second.Should().NotBeNull().And.BeOnOrAfter(first!.Value);

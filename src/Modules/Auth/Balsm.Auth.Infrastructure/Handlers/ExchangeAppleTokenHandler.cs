@@ -74,6 +74,11 @@ public sealed class ExchangeAppleTokenHandler(
         authDb.UserRefreshTokens.Add(UserRefreshToken.Create(userId, refreshHash, cmd.DeviceId, DateTime.UtcNow.AddDays(30)));
         await authDb.SaveChangesAsync(ct);
 
+        // A new account also signs in by email at the address Apple sent: Apple
+        // verifies every address it shares, private-relay ones included, and
+        // sends it on the first authorization, which is the one that creates.
+        if (isNew) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
+
         return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
     }
 }
