@@ -384,14 +384,28 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         });
     }
 
-    // POST /auth/password — set or change the signed-in user's password.
+    // POST /auth/password — set or change the signed-in user's password. Changing needs
+    // current_password; device_id keeps the caller's own session signed in, others end.
     [HttpPost("password")]
     [Authorize]
     public async Task<IActionResult> SetPassword([FromBody] SetPasswordRequest req, CancellationToken ct)
     {
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? User.FindFirstValue("sub") ?? Guid.Empty.ToString());
-        await mediator.Send(new SetPasswordCommand(userId, req.Password), ct);
+        Balsm.SharedKernel.Results.Result result;
+        try
+        {
+            result = await mediator.Send(
+                new SetPasswordCommand(userId, req.Password, req.CurrentPassword, req.DeviceId), ct);
+        }
+        catch (AccountLockedException ex)
+        {
+            return Locked(ex);
+        }
+        // 403, not 401: a 401 on this authenticated route would make the app refresh its
+        // session and replay the request.
+        if (result.IsFailure)
+            return StatusCode(403, new { error = new { code = result.Error!.Code, message = result.Error.Message } });
         return Ok(new { data = new { password_set = true } });
     }
 
@@ -475,5 +489,5 @@ public sealed record RefreshRequest(string RefreshToken, Guid DeviceId);
 public sealed record SignOutRequest(Guid DeviceId);
 public sealed record RecoveryClaimRequest(string Email, string SupportToken, Guid DeviceId, string DeviceLabel);
 public sealed record PasswordSignInRequest(string Email, string Password, Guid DeviceId, string DeviceLabel);
-public sealed record SetPasswordRequest(string Password);
+public sealed record SetPasswordRequest(string Password, string? CurrentPassword = null, Guid? DeviceId = null);
 public sealed record ResetPasswordRequest(string Email, string Code, string NewPassword);

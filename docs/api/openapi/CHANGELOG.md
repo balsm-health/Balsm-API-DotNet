@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-04 — Auth: `POST /auth/password` keeps the caller's session; changing needs the current password (non-breaking for first-time set)
+
+Body: `{"password":"…","current_password":"…"?,"device_id":"<uuid>"?}`. `device_id` (the same one used at sign-in) keeps that device's refresh tokens alive while every other session's are revoked; without it all are revoked as before. When the email identity already has a password, `current_password` is required: `403 {"error":{"code":"CurrentPasswordRequired"}}` when missing, `403 CurrentPasswordInvalid` when wrong, and wrong guesses count towards the password sign-in lock (`423 AccountLocked` + `Retry-After`). First-time set (`has_password: false`) needs neither. Apps that already change a password must now send `current_password` ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+
 ## 2026-12-04 — Auth: `has_password` on each sign-in method (non-breaking, additive)
 
 Each item of `GET /account/identities` (and of the lists returned by `POST /account/identities/google|apple|email/complete` and `DELETE /account/identities/{provider}`) gains `has_password: boolean`: `true` only for the `email` provider when a password is set, always `false` for `apple` and `google`. Nothing else about the password is exposed. The app offers "Set password" when the `email` row has `has_password: false` (e.g. after a Google/Apple sign-up) and sets it with `POST /auth/password` ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))

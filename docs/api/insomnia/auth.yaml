@@ -217,6 +217,41 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/auth/password'
+    name: POST /auth/password
+    description: >-
+      Set or change the signed-in user's password (at least 8 characters).
+      First-time set (GET /account/identities shows email has_password false)
+      needs only password. Changing needs current_password: 403
+      CurrentPasswordRequired when missing, 403 CurrentPasswordInvalid when wrong
+      (failures count towards the 423 AccountLocked lock of password sign-in).
+      Send device_id so this session stays signed in; every other session's
+      refresh token is revoked. 400 for a weak password. Response 200
+      {"data":{"password_set":true}}.
+    meta:
+      id: req_auth_password_set
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1950
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"password\": \"synthetic-new-password\",\n  \"current_password\": \"synthetic-password\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
   - url: '{{ _.base_url }}/auth/password/sign-in'
     name: POST /auth/password/sign-in
     description: >-
