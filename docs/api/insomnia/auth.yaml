@@ -538,7 +538,7 @@ collection:
   children:
   - url: '{{ _.base_url }}/account/identities'
     name: GET /account/identities
-    description: "Requires an authenticated Balsm user. Response 200: {\"data\":{\"identities\":[{\"provider\":\"email\",\"email\":\"jane.doe@example.com\",\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true},{\"provider\":\"google\",\"email\":null,\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true}]}}."
+    description: "Requires an authenticated Balsm user. Response 200: {\"data\":{\"identities\":[{\"provider\":\"email\",\"email\":\"jane.doe@example.com\",\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true,\"has_password\":false},{\"provider\":\"google\",\"email\":null,\"linked_at\":\"2025-01-01T00:00:00Z\",\"can_disconnect\":true,\"has_password\":false}]}}."
     meta:
       id: req_account_identities_list
       created: 1764460800000

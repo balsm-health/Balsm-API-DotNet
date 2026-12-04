@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-04 — Auth: `has_password` on each sign-in method (non-breaking, additive)
+
+Each item of `GET /account/identities` (and of the lists returned by `POST /account/identities/google|apple|email/complete` and `DELETE /account/identities/{provider}`) gains `has_password: boolean`: `true` only for the `email` provider when a password is set, always `false` for `apple` and `google`. Nothing else about the password is exposed. The app offers "Set password" when the `email` row has `has_password: false` (e.g. after a Google/Apple sign-up) and sets it with `POST /auth/password` ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+
 ## 2026-12-04 — Auth: emailed codes accepted as shown in the email (non-breaking)
 
 No contract change. `code` on `POST /auth/password/reset`, `POST /auth/otp/verify`, `POST /account/identities/email/complete` and deletion re-authentication is now read the way people enter it: spaces (including no-break/thin spaces) and dashes are ignored and Arabic-Indic digits read as ASCII, so a code pasted from the email's `482 913` display matches. Previously the gap made a correct code a `401` (and spent one of the challenge's tries) ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))

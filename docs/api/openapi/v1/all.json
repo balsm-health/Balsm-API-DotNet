@@ -64,6 +64,9 @@
               "string"
             ]
           },
+          "has_password": {
+            "type": "boolean"
+          },
           "linked_at": {
             "format": "date-time",
             "type": "string"
@@ -76,7 +79,8 @@
           "provider",
           "email",
           "linked_at",
-          "can_disconnect"
+          "can_disconnect",
+          "has_password"
         ],
         "type": "object"
       },
