@@ -560,8 +560,10 @@ public sealed class StableIdentityKeyTests : IDisposable
     // ── Helpers ───────────────────────────────────────────────────────────
 
     private RequestOtpHandler RequestHandler() => new(
-        _db, new OtpService(_config, NullLogger<OtpService>.Instance), _rateLimits, _config,
-        NullLogger<RequestOtpHandler>.Instance);
+        _db, new OtpService(_config, NullLogger<OtpService>.Instance), _rateLimits,
+        new SignUpGuard(new InMemoryRateLimitStore(new MemoryCache(new MemoryCacheOptions())), _config,
+            NullLogger<SignUpGuard>.Instance),
+        _config, NullLogger<RequestOtpHandler>.Instance);
 
     private VerifyOtpHandler VerifyHandler() => new(
         _db, new AccountProvisioner(_accountDb), new JwtService(_config),

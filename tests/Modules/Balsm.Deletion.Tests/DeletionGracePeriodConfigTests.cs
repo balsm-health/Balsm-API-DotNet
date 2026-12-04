@@ -119,37 +119,36 @@ public sealed class DeletionGracePeriodConfigTests : IDisposable
         (await IntakeAsync(Config(("Deletion:GracePeriod", "00:05:00")))).Should().Be(Now.UtcDateTime.AddMinutes(5));
     }
 
-    private static ValidateOptionsResult Validate(string environment, string? deployment, string grace, string cron = "0 4 * * *")
+    private static ValidateOptionsResult Validate(string environment, string grace, string cron = "0 4 * * *")
     {
         var host = Substitute.For<IHostEnvironment>();
         host.EnvironmentName.Returns(environment);
-        var config = Config(("Deployment:Environment", deployment));
         var options = new DeletionOptions { GracePeriod = TimeSpan.Parse(grace, System.Globalization.CultureInfo.InvariantCulture), PurgeCron = cron };
-        return new DeletionOptionsValidator(host, config).Validate(null, options);
+        return new DeletionOptionsValidator(host).Validate(null, options);
     }
 
+    // Environment identity is ASPNETCORE_ENVIRONMENT (#28): anything but
+    // Staging or Development reads as production and fails closed.
     [Theory]
-    [InlineData("Production", null)]
-    [InlineData("Production", "production")]
-    [InlineData("Production", "Prod-typo")]
-    [InlineData("Testing", null)]
-    public void Validate_ProductionShorterThanSevenDays_Fails(string environment, string? deployment)
+    [InlineData("Production")]
+    [InlineData("Testing")]
+    [InlineData("Prod-typo")]
+    public void Validate_ProductionShorterThanSevenDays_Fails(string environment)
     {
-        var result = Validate(environment, deployment, "00:05:00");
+        var result = Validate(environment, "00:05:00");
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Deletion:GracePeriod").And.Contain("7.00:00:00");
     }
 
     [Theory]
-    [InlineData("Production", null, "7.00:00:00")]
-    [InlineData("Production", "production", "30.00:00:00")]
-    [InlineData("Production", "staging", "00:05:00")]
-    [InlineData("Production", " Staging ", "00:05:00")]
-    [InlineData("Development", null, "00:05:00")]
-    public void Validate_AllowedValues_Succeed(string environment, string? deployment, string grace)
+    [InlineData("Production", "7.00:00:00")]
+    [InlineData("Production", "30.00:00:00")]
+    [InlineData("Staging", "00:05:00")]
+    [InlineData("Development", "00:05:00")]
+    public void Validate_AllowedValues_Succeed(string environment, string grace)
     {
-        Validate(environment, deployment, grace).Succeeded.Should().BeTrue();
+        Validate(environment, grace).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -157,13 +156,13 @@ public sealed class DeletionGracePeriodConfigTests : IDisposable
     [InlineData("-00:05:00")]
     public void Validate_NonPositiveGracePeriod_FailsEverywhere(string grace)
     {
-        Validate("Development", "staging", grace).FailureMessage.Should().Contain("Deletion:GracePeriod");
+        Validate("Development", grace).FailureMessage.Should().Contain("Deletion:GracePeriod");
     }
 
     [Fact]
     public void Validate_InvalidCron_Fails()
     {
-        Validate("Development", null, "00:05:00", cron: "every minute").FailureMessage.Should().Contain("Deletion:PurgeCron");
+        Validate("Development", "00:05:00", cron: "every minute").FailureMessage.Should().Contain("Deletion:PurgeCron");
     }
 
     [Fact]
@@ -183,11 +182,10 @@ public sealed class DeletionGracePeriodConfigTests : IDisposable
     [Fact]
     public async Task Startup_StagingWithFiveMinuteGrace_Starts()
     {
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Staging });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Deletion:GracePeriod"] = "00:05:00",
-            ["Deployment:Environment"] = "staging",
         });
         builder.Services.AddDeletionOptions(builder.Configuration);
         using var host = builder.Build();
