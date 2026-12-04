@@ -15,6 +15,10 @@ public sealed class UsernameReservationConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.UserId).HasColumnName("user_id").IsRequired();
         builder.Property(x => x.ClaimedAt).HasColumnName("claimed_at")
             .HasDefaultValueSql("now()");
-        builder.Property(x => x.ReleasedAt).HasColumnName("released_at");
+        builder.Property(x => x.ReleasedAt).HasColumnName("released_at")
+            // Concurrency token (no schema change): the UPDATE is guarded by the
+            // released_at value that was read, so two users reclaiming the same
+            // released handle cannot both win.
+            .IsConcurrencyToken();
     }
 }
