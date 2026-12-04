@@ -131,7 +131,7 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 - **Production:** 7 days / nightly. `deploy-production.yml` sends `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON` from the Actions variables `PROD_DELETION_GRACE_PERIOD` / `PROD_DELETION_PURGE_CRON`, defaulting to `7.00:00:00` / `0 4 * * *`.
 - **Staging:** 5 minutes / every minute. `deploy-staging.yml` defaults to `00:05:00` / `* * * * *` (override with the variables `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON`); `deploy-staging.sh` upserts them and `docker-compose.yml` maps them to `Deletion__GracePeriod` / `Deletion__PurgeCron`.
 - **Local dev:** 5 minutes / every minute in `appsettings.Development.json` (the "Run API (Cloud)" launch profile runs as Development).
-- **Boot check:** the API refuses to start with a grace period of zero or less, an invalid cron, or — in any deployment whose `Deployment:Environment` is not `staging` (unset counts as production) — a grace period under 7 days. A Development host is exempt. So a staging value can never shorten production.
+- **Boot check:** the API refuses to start with a grace period of zero or less, an invalid cron, or — on any host whose `ASPNETCORE_ENVIRONMENT` is not `Staging` or `Development` (unset or a test host counts as production) — a grace period under 7 days. So a staging value can never shorten production.
 - **Overlap:** the purge runs one at a time per instance (each run finishes before the next occurrence is computed). A failed Apple revoke is retried on every run until 5 days past the grace period, so on staging that is once a minute.
 
 ## Account-deletion email confirmation (production)

@@ -48,6 +48,10 @@ public sealed class AccountPurger
         // Cloud PHI mirror: care-team rows and their audit trail (FR-512).
         await DeletionPurgeJob.PurgeCareTeamAsync(careTeamDb, account.Id, ct);
 
+        // Family links: end every open link and purge the sealed emergency
+        // cards on them, both directions (Identity, via SharedKernel contract).
+        await _services.GetRequiredService<IAccountFamilyLinkEraser>().EraseForAccountAsync(account.Id, ct);
+
         // Auth data: revoke the Apple grant (and record the outcome on the
         // deletion log) before erasing the identities that hold its token.
         if (!await EraseAuthAsync(deletionDb, account.Id, giveUpOnRevoke, ct))

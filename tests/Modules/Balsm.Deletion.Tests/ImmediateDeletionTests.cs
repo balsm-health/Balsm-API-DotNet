@@ -27,6 +27,7 @@ public sealed class ImmediateDeletionTests : IDisposable
     private readonly ServiceProvider _sp;
     private readonly IAppleGrantRevoker _revoker = Substitute.For<IAppleGrantRevoker>();
     private readonly IAccountAuthEraser _eraser = Substitute.For<IAccountAuthEraser>();
+    private readonly IAccountFamilyLinkEraser _familyLinks = Substitute.For<IAccountFamilyLinkEraser>();
 
     public ImmediateDeletionTests()
     {
@@ -37,6 +38,7 @@ public sealed class ImmediateDeletionTests : IDisposable
         services.AddDbContext<CareTeamDbContext>(o => o.UseSqlite(_careConn));
         services.AddSingleton(_revoker);
         services.AddSingleton(_eraser);
+        services.AddSingleton(_familyLinks);
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();
         scope.ServiceProvider.GetRequiredService<AccountDbContext>().Database.EnsureCreated();
@@ -93,6 +95,7 @@ public sealed class ImmediateDeletionTests : IDisposable
         (await scope.ServiceProvider.GetRequiredService<AccountDbContext>().UserAccounts.AnyAsync(a => a.Id == userId))
             .Should().BeFalse();
         await _eraser.Received(1).EraseForAccountAsync(userId, Arg.Any<CancellationToken>());
+        await _familyLinks.Received(1).EraseForAccountAsync(userId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -16,6 +16,9 @@ public interface IRateLimitStore
     /// before the check, consume after a failure.
     /// </summary>
     ValueTask<RateLimitDecision> PeekAsync(string key, int limit, CancellationToken ct = default);
+
+    /// <summary>The count so far in the key's current window, without consuming; 0 when none is open.</summary>
+    ValueTask<long> CountAsync(string key, CancellationToken ct = default);
 }
 
 public readonly record struct RateLimitDecision(bool Allowed, int RetryAfterSeconds);

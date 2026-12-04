@@ -1,3 +1,5 @@
+using Balsm.Infrastructure.Configuration;
+using Microsoft.Extensions.Options;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -37,9 +39,7 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
         {
             var settings = new Dictionary<string, string?>
             {
-                // A grace period under 7 days boots only on a staging deployment.
                 ["Deletion:GracePeriod"] = gracePeriod,
-                ["Deployment:Environment"] = gracePeriod is null ? null : "staging",
                 ["Deletion:ConfirmByEmail"] = confirmByEmail ? "true" : "false",
                 ["Deletion:AllowImmediate"] = "true",
                 // The boot check wants a sender when confirming by email; the
@@ -48,6 +48,18 @@ public sealed class DeletionRequestEndpointTests(LiteWebAppFactory factory)
                 ["Otp:LinkBaseUrl"] = "https://api.example.test",
             };
             foreach (var (key, value) in settings) b.UseSetting(key, value);
+            // A grace period under 7 days boots only on a Staging (or
+            // Development) host, and environment identity is
+            // ASPNETCORE_ENVIRONMENT (#28). Switching the test host to Staging
+            // would layer appsettings.Production.json over the test databases,
+            // so the boot check alone is told it runs on Staging.
+            if (gracePeriod is not null)
+                b.ConfigureTestServices(s =>
+                {
+                    s.RemoveAll<IValidateOptions<DeletionOptions>>();
+                    s.AddSingleton<IValidateOptions<DeletionOptions>>(new DeletionOptionsValidator(
+                        new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Staging" }));
+                });
             b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
             if (mailer is not null)
                 b.ConfigureTestServices(s =>

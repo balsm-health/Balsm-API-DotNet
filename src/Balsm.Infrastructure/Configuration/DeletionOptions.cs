@@ -67,12 +67,12 @@ public sealed class DeletionOptions
 /// never shorten it.
 ///
 /// Production is told apart the way <c>DevOtpCodePolicy</c> does it: from
-/// <c>Deployment:Environment</c>, not ASPNETCORE_ENVIRONMENT (docker-compose
-/// sets that to Production on the staging box too). Anything but "staging" —
-/// unset and misspelt included — counts as production. A Development host (a
-/// laptop) is exempt.
+/// the host's environment identity (ASPNETCORE_ENVIRONMENT, via
+/// <see cref="HostEnvironmentExtensions.GetDeploymentEnvironment"/>). Anything
+/// but Staging or Development — unset and test hosts included — counts as
+/// production, so the check fails closed.
 /// </summary>
-public sealed class DeletionOptionsValidator(IHostEnvironment environment, IConfiguration configuration)
+public sealed class DeletionOptionsValidator(IHostEnvironment environment)
     : IValidateOptions<DeletionOptions>
 {
     public ValidateOptionsResult Validate(string? name, DeletionOptions options)
@@ -89,7 +89,7 @@ public sealed class DeletionOptionsValidator(IHostEnvironment environment, IConf
                 $"Deletion:GracePeriod is {options.GracePeriod}, but production requires at least " +
                 $"{DeletionOptions.ProductionMinimumGracePeriod:d\\.hh\\:mm\\:ss} (7 days). Unset Deletion__GracePeriod " +
                 "(PROD_DELETION_GRACE_PERIOD) or set it to 7.00:00:00 or longer. Shorter values are for " +
-                "Deployment__Environment=staging only.");
+                "ASPNETCORE_ENVIRONMENT=Staging or Development only.");
         }
 
         if (CrontabSchedule.TryParse(options.PurgeCron) is null)
@@ -101,8 +101,7 @@ public sealed class DeletionOptionsValidator(IHostEnvironment environment, IConf
     }
 
     private bool IsProductionDeployment =>
-        !environment.IsDevelopment()
-        && (configuration["Deployment:Environment"] ?? "production").Trim().ToLowerInvariant() != "staging";
+        environment.GetDeploymentEnvironment() == DeploymentEnvironment.Production;
 }
 
 public static class DeletionOptionsRegistration
