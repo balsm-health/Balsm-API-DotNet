@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
+
+No contract change. When `POST /auth/google` or `POST /auth/apple` creates an account (`is_new_user: true`) and the provider vouches for an email (Google `email_verified`; any Apple address, private relay included), the account also gets a confirmed, password-less `email` identity for that address: `GET /account/identities` lists `email` beside the social row, both with `can_disconnect: true`, and email-code / magic-link sign-in for the address opens the same account. Skipped when the mailbox already signs in to another account (sign-in still succeeds); never on returning sign-ins or connects. `POST /account/identities/email/start|complete` answers `ProviderAlreadyLinked` for these accounts; add a password with `POST /auth/password` instead ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+
 ## 2026-12-03 — Auth: `GET /auth/providers` — which social sign-in providers to offer (non-breaking, additive)
 
 New operation `GET /auth/providers` (anonymous) → `200 {"data":{"apple":bool,"google":bool}}`; a provider is `true` only while `SocialSignIn:Enabled` is true and its client id is set, `false`/`false` while the feature is off (never 404, never exposes client ids); `Cache-Control: public, max-age=300`; `429 RateLimitExceeded` (60 per 10 min per IP, own bucket) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
