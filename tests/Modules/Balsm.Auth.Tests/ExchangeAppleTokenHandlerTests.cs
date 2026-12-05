@@ -311,6 +311,24 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Handle_ExistingIdentityWithoutEmail_CodeExchangeEmail_AddsEmailIdentity()
+    {
+        var first = await Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
+            .Handle(Command(), CancellationToken.None);
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
+        {
+            ["exchange-id-token"] = Payload("a-sub-1", "me@icloud.com") with { Nonce = null },
+        });
+
+        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None);
+
+        var email = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "email");
+        email.UserId.Should().Be(first.UserId);
+        email.EmailNormalized.Should().Be("me@icloud.com");
+    }
+
+    [Fact]
     public async Task Handle_CodeExchangeIdTokenForAnotherSubject_IsIgnored()
     {
         var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
