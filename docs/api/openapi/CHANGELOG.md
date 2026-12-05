@@ -4,6 +4,11 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-05 — Auth: Apple email sign-in when the address arrives late; `GET /account/self` 401 for a deleted account (non-breaking)
+
+No contract change. An Apple account created from a token without an email now gets its confirmed, password-less `email` identity on the first later `POST /auth/apple` whose token carries an address (same skip rules as at sign-up) ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
+`GET /account/self` with a valid token for an account that no longer exists answers `401` instead of `409` ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
+
 ## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
 
 No contract change. When `POST /auth/google` or `POST /auth/apple` creates an account (`is_new_user: true`) and the provider vouches for an email (Google `email_verified`; any Apple address, private relay included), the account also gets a confirmed, password-less `email` identity for that address: `GET /account/identities` lists `email` beside the social row, both with `can_disconnect: true`, and email-code / magic-link sign-in for the address opens the same account. Skipped when the mailbox already signs in to another account (sign-in still succeeds); never on returning sign-ins or connects. `POST /account/identities/email/start|complete` answers `ProviderAlreadyLinked` for these accounts; add a password with `POST /auth/password` instead ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
