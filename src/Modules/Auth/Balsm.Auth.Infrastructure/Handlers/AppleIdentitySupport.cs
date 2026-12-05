@@ -20,36 +20,40 @@ internal static class AppleIdentitySupport
             Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(tokenNonce));
     }
 
-    // Best effort: the token only serves revocation, so any failure here is
-    // logged (user id only) and the caller carries on.
-    public static async Task CaptureRefreshTokenAsync(
+    /// Stores the refresh token Apple issues for <paramref name="code"/> and returns
+    /// the (unvalidated) ID token that came with it, or null when there is none.
+    /// Best effort: the token only serves revocation, so any failure here is
+    /// logged (user id only) and the caller carries on.
+    public static async Task<string?> CaptureRefreshTokenAsync(
         AppleTokenClient appleTokens, AppleRefreshTokenCipher cipher, ILogger logger,
         UserIdentity identity, string? code, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(code))
         {
             logger.LogInformation("Apple refresh token not requested for user {UserId}: no authorization code", identity.UserId);
-            return;
+            return null;
         }
         if (!appleTokens.IsConfigured)
         {
             logger.LogWarning("Apple refresh token not requested for user {UserId}: Apple key not configured (Apple:TeamId/ClientId/KeyId/PrivateKey)", identity.UserId);
-            return;
+            return null;
         }
         try
         {
-            var refreshToken = await appleTokens.ExchangeCodeAsync(code, ct).ConfigureAwait(false);
-            if (refreshToken is null)
+            var exchange = await appleTokens.ExchangeCodeAsync(code, ct).ConfigureAwait(false);
+            if (exchange is null)
             {
                 logger.LogWarning("Apple refresh token not obtained for user {UserId}", identity.UserId);
-                return;
+                return null;
             }
-            identity.SetAppleRefreshToken(cipher.Encrypt(refreshToken));
+            identity.SetAppleRefreshToken(cipher.Encrypt(exchange.RefreshToken));
+            return exchange.IdToken;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning("Apple refresh token capture failed for user {UserId}: {ExceptionType}",
                 identity.UserId, ex.GetType().Name);
+            return null;
         }
     }
 }

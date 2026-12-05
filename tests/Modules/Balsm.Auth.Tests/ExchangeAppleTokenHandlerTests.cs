@@ -267,6 +267,94 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
         return names;
     }
 
+    // ── Email from the code exchange ──────────────────────────────────────
+
+    // Apple can leave the email claim out of the app's ID token (seen on a
+    // device whose Apple ID had authorized Balsm before); the ID token Apple's
+    // token endpoint returns for the same authorization still carries it.
+    [Fact]
+    public async Task Handle_NewUserTokenWithoutEmail_TakesEmailFromCodeExchangeIdToken()
+    {
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
+        {
+            ["exchange-id-token"] = Payload("a-sub-1", "Me@iCloud.com") with { Nonce = null },
+        });
+        var client = new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token");
+
+        var result = await Handler(validator, client).Handle(Command(code: "code-1"), CancellationToken.None);
+
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        apple.EmailNormalized.Should().Be("me@icloud.com");
+        apple.EmailConfirmedAt.Should().NotBeNull();
+        var email = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "email");
+        email.UserId.Should().Be(result.UserId);
+        email.EmailNormalized.Should().Be("me@icloud.com");
+        new JwtSecurityTokenHandler().ReadJwtToken(result.AccessToken)
+            .Claims.Single(c => c.Type == JwtRegisteredClaimNames.Email).Value.Should().Be("me@icloud.com");
+    }
+
+    [Fact]
+    public async Task Handle_ExistingIdentityWithoutEmail_FillsItFromCodeExchangeIdToken()
+    {
+        await Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
+            .Handle(Command(), CancellationToken.None);
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
+        {
+            ["exchange-id-token"] = Payload("a-sub-1", "me@icloud.com") with { Nonce = null },
+        });
+
+        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None);
+
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        apple.EmailNormalized.Should().Be("me@icloud.com");
+    }
+
+    [Fact]
+    public async Task Handle_CodeExchangeIdTokenForAnotherSubject_IsIgnored()
+    {
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
+        {
+            ["exchange-id-token"] = Payload("a-sub-2", "other@icloud.com") with { Nonce = null },
+        });
+
+        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None);
+
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        apple.EmailNormalized.Should().BeNull();
+        (await _db.UserIdentities.AnyAsync(i => i.Provider == "email")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_CodeExchangeIdTokenInvalid_KeepsSignInWithoutEmail()
+    {
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), []);
+
+        var result = await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        apple.EmailNormalized.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_TokenWithEmail_DoesNotValidateCodeExchangeIdToken()
+    {
+        var validator = new FakeAppleValidator(_config, Payload("a-sub-1", "me@icloud.com"), new()
+        {
+            ["exchange-id-token"] = Payload("a-sub-1", "other@icloud.com") with { Nonce = null },
+        });
+
+        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None);
+
+        validator.Validated.Should().Equal("id-token");
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple"))
+            .EmailNormalized.Should().Be("me@icloud.com");
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────
 
     private static string Sha256Hex(string value) =>
@@ -278,30 +366,42 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     private static ExchangeAppleTokenCommand Command(string? code = null, string? nonce = RawNonce) =>
         new("id-token", TestDeviceId, "test", "EG", code, nonce);
 
-    private ExchangeAppleTokenHandler Handler(AppleTokenPayload payload, AppleTokenClient client) => new(
-        _db, new AccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload), client, _cipher,
+    private ExchangeAppleTokenHandler Handler(AppleTokenPayload payload, AppleTokenClient client) =>
+        Handler(new FakeAppleValidator(_config, payload), client);
+
+    private ExchangeAppleTokenHandler Handler(AppleOidcValidator validator, AppleTokenClient client) => new(
+        _db, new AccountProvisioner(_accountDb), validator, client, _cipher,
         new AllowAllGeofence(), new JwtService(_config), NullLogger<ExchangeAppleTokenHandler>.Instance);
 
-    private sealed class FakeAppleTokenClient(bool configured, string? result, bool throws = false)
+    private sealed class FakeAppleTokenClient(bool configured, string? result, bool throws = false, string? idToken = null)
         : AppleTokenClient(null!, new ConfigurationBuilder().Build(), NullLogger<AppleTokenClient>.Instance)
     {
         public List<string> ExchangedCodes { get; } = [];
 
         public override bool IsConfigured => configured;
 
-        public override Task<string?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct)
+        public override Task<AppleCodeExchange?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct)
         {
             ExchangedCodes.Add(authorizationCode);
             if (throws) throw new HttpRequestException("apple down");
-            return Task.FromResult(result);
+            return Task.FromResult(result is null ? null : new AppleCodeExchange(result, idToken));
         }
     }
 
-    private sealed class FakeAppleValidator(IConfiguration config, AppleTokenPayload payload)
+    // "id-token" (the app's token) validates to [payload]; any other token only
+    // to its entry in [others], else it is invalid.
+    private sealed class FakeAppleValidator(
+        IConfiguration config, AppleTokenPayload payload, Dictionary<string, AppleTokenPayload>? others = null)
         : AppleOidcValidator(config, null!, null!, NullLogger<AppleOidcValidator>.Instance)
     {
-        public override Task<AppleTokenPayload?> ValidateAsync(string idToken, CancellationToken ct) =>
-            Task.FromResult<AppleTokenPayload?>(payload);
+        public List<string> Validated { get; } = [];
+
+        public override Task<AppleTokenPayload?> ValidateAsync(string idToken, CancellationToken ct)
+        {
+            Validated.Add(idToken);
+            if (idToken == "id-token") return Task.FromResult<AppleTokenPayload?>(payload);
+            return Task.FromResult(others is not null && others.TryGetValue(idToken, out var p) ? p : null);
+        }
     }
 
     private sealed class NullDispatcher : Balsm.SharedKernel.Events.IDomainEventDispatcher

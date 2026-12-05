@@ -67,7 +67,23 @@ public sealed class ExchangeAppleTokenHandler(
 
         // A sign-in is a fresh consent: Apple revoke events older than this are stale.
         identity.MarkAppleConsent(DateTime.UtcNow);
-        await AppleIdentitySupport.CaptureRefreshTokenAsync(appleTokens, cipher, logger, identity, cmd.AuthorizationCode, ct);
+        var exchangedIdToken = await AppleIdentitySupport.CaptureRefreshTokenAsync(
+            appleTokens, cipher, logger, identity, cmd.AuthorizationCode, ct);
+
+        // Apple can leave the email claim out of the app's ID token for an Apple
+        // ID that authorized Balsm before; the ID token its token endpoint issued
+        // for the same authorization still has it. Trusted only after validation
+        // and only for the same subject.
+        if (email is null && exchangedIdToken is not null)
+        {
+            var exchanged = await appleOidc.ValidateAsync(exchangedIdToken, ct);
+            if (exchanged is not null && exchanged.Subject == payload.Subject && !string.IsNullOrWhiteSpace(exchanged.Email))
+            {
+                email = exchanged.Email.Trim().ToLowerInvariant();
+                identity.RefreshProviderEmail(email);
+                if (exchanged.EmailVerified && identity.EmailConfirmedAt is null) identity.ConfirmEmail(DateTime.UtcNow);
+            }
+        }
 
         var accessToken = jwt.IssueAccessToken(userId, identity.EmailNormalized ?? string.Empty);
         var (refreshRaw, refreshHash) = jwt.IssueRefreshToken();
