@@ -23,7 +23,7 @@ export function NetworkCard({ network, error }: Props) {
     )
   }
 
-  const port = window.location.port || '5050'
+  const port = window.location.port || '5060'
 
   return (
     <div className="card">

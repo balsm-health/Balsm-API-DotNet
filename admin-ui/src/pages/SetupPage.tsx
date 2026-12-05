@@ -91,7 +91,7 @@ function RecoveryStep({ data, ack, setAck, dir = 'ltr', recoveryCode }: { data: 
       'Balsm — server setup details',
       '────────────────────────────',
       `Workspace:     ${data.ws || '—'}`,
-      `Server URL:    https://${serverUrl}:5051`,
+      `Server URL:    https://${serverUrl}:5061`,
       `Admin:         ${data.name || '—'} <${data.email || '—'}>`,
       `Recovery code: ${recoveryCode}`,
       '',
@@ -254,7 +254,7 @@ export function SetupPage({ dir = 'ltr', onLocale, onFinish }: SetupPageProps) {
               );
             })}
           </div>
-          <div className="rail-foot">https://balsm.local:5051</div>
+          <div className="rail-foot">https://balsm.local:5061</div>
         </div>
       </aside>
 

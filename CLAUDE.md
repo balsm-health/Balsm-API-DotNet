@@ -20,7 +20,7 @@ dotnet test  tests/Balsm.API.Tests --filter "FullyQualifiedName~Foo"   # single 
 dotnet run --project src/Balsm.API                   # F5 equivalent; reads appsettings*.json
 ```
 
-The API binds to `http://0.0.0.0:5050` by default (Standalone mode). In Standalone the host also starts an HTTPS listener on `port+1` (5051) for the admin panel using a self-signed cert managed by `CertificateService`.
+Without `Server:Urls` the API binds `http://0.0.0.0:5050` in Cloud mode and `http://0.0.0.0:5060` in Standalone mode (`ServerPorts`), so both can run on one machine; `dotnet run --launch-profile cloud|standalone` picks the mode. In Standalone the host also starts an HTTPS listener on `port+1` (5061) for the admin panel using a self-signed cert managed by `CertificateService`.
 
 ### EF Core migrations
 DbContexts live per module under `src/Modules/{Module}/Balsm.{Module}.Infrastructure`. Always specify both the migrations project and a startup project, e.g.:
@@ -206,7 +206,7 @@ Every endpoint add/change/remove ships with a matching update to the module's In
   - Every module collection's first folder is `Health` (`GET /{slug}/health`, anonymous).
 - Use **Insomnia v5 file format** (`type: collection.insomnia.rest/5.0`, YAML). Do not commit v4 `_type: export` JSON dumps — they bloat diffs and lose folder structure.
 - Group requests into folders per controller / resource (e.g. `Patients/`, `Appointments/`). Request name = HTTP verb + route template (e.g. `POST /api/v1/patients`).
-- Top-level `environments` block defines four `subEnvironments`: `local` (`http://localhost:5050`), `dev` (`https://api-dev.balsm.health`), `stg` (`https://api-stg.balsm.health`), `prod` (`https://api.balsm.health`) — each with `base_url` + auth token vars. Never commit real tokens — use `{{ _.balsm_token }}` placeholders sourced from `.env.local`.
+- Top-level `environments` block defines four `subEnvironments`: `local` (`http://localhost:5050`, Cloud mode; `supervisor.yaml` uses `:5060`, Standalone), `dev` (`https://api-dev.balsm.health`), `stg` (`https://api-stg.balsm.health`), `prod` (`https://api.balsm.health`) — each with `base_url` + auth token vars. Never commit real tokens — use `{{ _.balsm_token }}` placeholders sourced from `.env.local`.
 
 ### Per-change checklist (PR blocked if any unchecked)
 

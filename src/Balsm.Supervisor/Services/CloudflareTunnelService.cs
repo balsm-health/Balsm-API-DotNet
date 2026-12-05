@@ -4,6 +4,7 @@ using Balsm.Supervisor.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Services;
 
@@ -45,7 +46,7 @@ public sealed partial class CloudflareTunnelService : BackgroundService
         // If a token is configured, auto-start a named tunnel
         if (_options.EnableTunnel && !string.IsNullOrEmpty(_options.TunnelToken))
         {
-            _ = StartTunnelAsync("named", _options.TunnelToken, 5050, stoppingToken);
+            _ = StartTunnelAsync("named", _options.TunnelToken, ServerPorts.Standalone, stoppingToken);
         }
 
         return Task.CompletedTask;
