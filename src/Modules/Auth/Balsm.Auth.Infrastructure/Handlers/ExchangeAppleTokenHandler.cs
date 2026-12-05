@@ -79,20 +79,12 @@ public sealed class ExchangeAppleTokenHandler(
         authDb.UserRefreshTokens.Add(UserRefreshToken.Create(userId, refreshHash, cmd.DeviceId, DateTime.UtcNow.AddDays(30)));
         await authDb.SaveChangesAsync(ct);
 
-        // A new account also signs in by email at the address Apple sent, which
-        // Apple sends on the first authorization (the one that creates); when
-        // that one carried none, on the first sign-in that does. Not for a
-        // Hide My Email relay address: the user chose not to share a mailbox.
-        if ((isNew || firstEmail) && !IsPrivateRelay(payload, email))
-            await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
+        // A new account also signs in by email at the address Apple sent: Apple
+        // verifies every address it shares, private-relay ones included, and
+        // sends it on the first authorization, which is the one that creates;
+        // when that one carried none, on the first sign-in that does.
+        if (isNew || firstEmail) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
 
         return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
     }
-
-    private const string PrivateRelayDomain = "@privaterelay.appleid.com";
-
-    // Apple flags relay addresses with is_private_email; the domain check covers
-    // a token that leaves the claim out.
-    private static bool IsPrivateRelay(AppleTokenPayload payload, string? email) =>
-        payload.IsPrivateEmail || (email?.EndsWith(PrivateRelayDomain, StringComparison.Ordinal) ?? false);
 }

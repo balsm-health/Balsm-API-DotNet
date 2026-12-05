@@ -452,30 +452,17 @@ public sealed class StableIdentityKeyTests : IDisposable
             .Should().Equal("google");
     }
 
-    [Theory]
-    [InlineData("abc123@privaterelay.appleid.com", true)]  // is_private_email set
-    [InlineData("abc123@privaterelay.appleid.com", false)] // claim missing: domain decides
-    public async Task AppleSignUp_PrivateRelayEmail_CreatesOnlyAppleIdentity(string relay, bool isPrivate)
+    [Fact]
+    public async Task AppleSignUp_PrivateRelayEmail_AlsoCreatesEmailIdentity()
     {
-        var result = await AppleHandler(new AppleTokenPayload("a-new-1", relay, true, isPrivate, AppleNonceHash))
+        var result = await AppleHandler(new AppleTokenPayload("a-new-1", "abc123@privaterelay.appleid.com", true, true, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
         result.IsNewUser.Should().BeTrue();
-        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.UserId == result.UserId);
-        apple.Provider.Should().Be("apple");
-        apple.EmailNormalized.Should().Be(relay);
-    }
-
-    [Fact]
-    public async Task AppleSignUp_SharedEmail_AlsoCreatesEmailIdentity()
-    {
-        var result = await AppleHandler(new AppleTokenPayload("a-new-4", "Real.Person@icloud.com", true, false, AppleNonceHash))
-            .Handle(AppleCommand(), CancellationToken.None);
-
         var identities = await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == result.UserId).ToListAsync();
         identities.Select(i => i.Provider).Should().BeEquivalentTo(["apple", "email"]);
         var email = identities.Single(i => i.Provider == UserIdentity.EmailProvider);
-        email.EmailNormalized.Should().Be("real.person@icloud.com");
+        email.EmailNormalized.Should().Be("abc123@privaterelay.appleid.com");
         email.EmailConfirmedAt.Should().NotBeNull();
         email.HasPassword.Should().BeFalse();
     }
@@ -496,7 +483,7 @@ public sealed class StableIdentityKeyTests : IDisposable
         var first = await AppleHandler(new AppleTokenPayload("a-late-1", null, false, false, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
-        var second = await AppleHandler(new AppleTokenPayload("a-late-1", "late@icloud.com", true, false, AppleNonceHash))
+        var second = await AppleHandler(new AppleTokenPayload("a-late-1", "late@privaterelay.appleid.com", true, true, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
         second.IsNewUser.Should().BeFalse();
@@ -504,22 +491,9 @@ public sealed class StableIdentityKeyTests : IDisposable
         var identities = await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == first.UserId).ToListAsync();
         identities.Select(i => i.Provider).Should().BeEquivalentTo(["apple", "email"]);
         var email = identities.Single(i => i.Provider == UserIdentity.EmailProvider);
-        email.EmailNormalized.Should().Be("late@icloud.com");
+        email.EmailNormalized.Should().Be("late@privaterelay.appleid.com");
         email.EmailConfirmedAt.Should().NotBeNull();
         email.HasPassword.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task AppleSignUpWithoutEmail_LaterRelayEmail_AddsNoEmailIdentity()
-    {
-        var first = await AppleHandler(new AppleTokenPayload("a-late-3", null, false, false, AppleNonceHash))
-            .Handle(AppleCommand(), CancellationToken.None);
-
-        await AppleHandler(new AppleTokenPayload("a-late-3", "x9@privaterelay.appleid.com", true, true, AppleNonceHash))
-            .Handle(AppleCommand(), CancellationToken.None);
-
-        (await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == first.UserId).Select(i => i.Provider).ToListAsync())
-            .Should().Equal("apple");
     }
 
     [Fact]

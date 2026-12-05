@@ -4,10 +4,9 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
-## 2026-12-05 — Auth: Apple email sign-in when the address arrives late, never for Hide My Email; `GET /account/self` 401 for a deleted account (non-breaking)
+## 2026-12-05 — Auth: Apple email sign-in when the address arrives late; `GET /account/self` 401 for a deleted account (non-breaking)
 
 No contract change. An Apple account created from a token without an email now gets its confirmed, password-less `email` identity on the first later `POST /auth/apple` whose token carries an address (same skip rules as at sign-up) ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
-Apple Hide My Email (private relay) addresses no longer create the `email` identity, at sign-up or later: the user chose not to share a mailbox; the `apple` row still reports the relay address ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
 `GET /account/self` with a valid token for an account that no longer exists answers `401` instead of `409` ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
 
 ## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
