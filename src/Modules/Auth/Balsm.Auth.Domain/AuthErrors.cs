@@ -47,6 +47,14 @@ public static class AuthErrors
     public static readonly Error WeakPassword =
         new("WeakPassword", "Password must be at least 8 characters.");
 
+    /// <summary>Changing an existing password needs the current one, and the request had none.</summary>
+    public static readonly Error CurrentPasswordRequired =
+        new("CurrentPasswordRequired", "Enter your current password to change it.");
+
+    /// <summary>The current password given with a password change is wrong. Counts towards the sign-in lockout.</summary>
+    public static readonly Error CurrentPasswordInvalid =
+        new("CurrentPasswordInvalid", "The current password is wrong.");
+
     /// <summary>The Apple/Google ID token failed validation (signature, audience,
     /// expiry or Apple nonce) on a link request.</summary>
     public static readonly Error InvalidProviderToken =

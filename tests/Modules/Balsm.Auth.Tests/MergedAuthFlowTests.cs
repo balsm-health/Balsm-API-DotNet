@@ -478,7 +478,7 @@ public sealed class MergedAuthFlowTests : IDisposable
         var stolen = await SeedRefreshTokenAsync(userId);
 
         await new SetPasswordHandler(_db, new PasswordHasher()).Handle(
-            new SetPasswordCommand(userId, "a-new-password"), CancellationToken.None);
+            new SetPasswordCommand(userId, "a-new-password", "old-password"), CancellationToken.None);
 
         (await _db.UserRefreshTokens.SingleAsync(t => t.Id == stolen.Id)).IsActive.Should().BeFalse();
     }
