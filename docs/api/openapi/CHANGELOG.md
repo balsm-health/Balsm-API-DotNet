@@ -4,6 +4,106 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-05 — Auth: Apple email sign-in when the address arrives late; `GET /account/self` 401 for a deleted account (non-breaking)
+
+No contract change. An Apple account created from a token without an email now gets its confirmed, password-less `email` identity on the first later `POST /auth/apple` whose token carries an address (same skip rules as at sign-up) ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
+`GET /account/self` with a valid token for an account that no longer exists answers `401` instead of `409` ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
+
+## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
+
+No contract change. When `POST /auth/google` or `POST /auth/apple` creates an account (`is_new_user: true`) and the provider vouches for an email (Google `email_verified`; any Apple address, private relay included), the account also gets a confirmed, password-less `email` identity for that address: `GET /account/identities` lists `email` beside the social row, both with `can_disconnect: true`, and email-code / magic-link sign-in for the address opens the same account. Skipped when the mailbox already signs in to another account (sign-in still succeeds); never on returning sign-ins or connects. `POST /account/identities/email/start|complete` answers `ProviderAlreadyLinked` for these accounts; add a password with `POST /auth/password` instead ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+
+## 2026-12-03 — Auth: `GET /auth/providers` — which social sign-in providers to offer (non-breaking, additive)
+
+New operation `GET /auth/providers` (anonymous) → `200 {"data":{"apple":bool,"google":bool}}`; a provider is `true` only while `SocialSignIn:Enabled` is true and its client id is set, `false`/`false` while the feature is off (never 404, never exposes client ids); `Cache-Control: public, max-age=300`; `429 RateLimitExceeded` (60 per 10 min per IP, own bucket) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
+Consumer: `balsm_app` offered-providers rule ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#55](https://github.com/balsm-health/Balsm-API-DotNet/pull/55))
+
+## 2026-12-03 — Deletion: re-authenticate by emailed code; `ReauthRequired` lists methods (breaking for code-only email accounts)
+
+New operation `Deletion_SendReauthCode` — `POST /account/deletion/reauth-code` (authenticated) emails a single-use six-digit code (10 minutes; a new one replaces the last) to the account's email identity, else its Apple/Google sign-in email (Apple private relay included), en/ar by `Accept-Language`, no sign-in link → `200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}}` | `404 NoEmailOnFile` | `429 RateLimitExceeded` + `Retry-After` after 3 per 15 minutes per user [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`reauth` on `POST /deletion/intake` and `POST /deletion/immediate` accepts `{"method":"email_code","code":"123456"}`; wrong codes count towards the existing 5-per-15-minutes failure limit [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+`403 ReauthRequired` now lists what the account can use: `{"error":{"code":"ReauthRequired","methods":["password","apple","google","email_code"]}}` (`password` only with a password set, `apple`/`google` only when linked, `email_code` whenever an email is on file); `ReauthFailed` carries no `methods` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Breaking: email accounts without a password are no longer exempt and get `403 ReauthRequired` with `methods: ["email_code"]`; only device-only accounts are exempt. Migration: build the re-auth sheet from `methods` and offer "Email me a code" for `email_code` [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Consumer: `balsm_app` delete-account re-auth sheet ([balsm_app#185](https://github.com/balsm-health/balsm_app/pull/185)) [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: configurable grace period (non-breaking)
+
+No contract change. `grace_until` (intake, confirm, status) is now
+`Deletion:GracePeriod` after confirmation instead of a fixed 7 days: 7 days in
+production, 5 minutes on staging and local dev, where the purge runs every
+minute. Clients must show `grace_until` rather than assume 7 days. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: status, resend, re-authentication, cancel link (breaking for intake/immediate)
+
+New authenticated `GET /account/deletion/status` (`state`: `none` |
+`awaiting_email_confirmation` | `scheduled`; masked `email_sent_to`,
+`expires_at`, `grace_until`), `POST /account/deletion/resend` (`200`; `404
+NoPendingConfirmation`; `429` after 3 per hour) and `POST
+/account/deletion/cancel-pending` (`200`, `state: none`). [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Breaking: `POST /deletion/intake` and `POST /deletion/immediate` require a
+`reauth` object (`password` | `apple` with `id_token` + `nonce` | `google` with
+`id_token`) unless the account has no identity to re-enter; `403
+ReauthRequired` / `ReauthFailed`, `429` after 5 failures in 15 minutes.
+Migration: the app shows a re-auth sheet before deleting. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+New anonymous `GET|POST /deletion/cancel?token=` (emailed "Didn't request
+this?" link); `POST /deletion/cancel` without a token still cancels the signed-in
+caller's grace period. `POST /deletion/confirm` answers JSON (`200` status
+shape, `410 LinkExpired|LinkInvalid`) when the request sends or accepts
+`application/json`, and takes the token as `token` (query or JSON body; `t`
+still accepted). Emailed links now use `?token=`. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+Consumer: `balsm_app` delete-account screen and universal-link handler. [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Deletion: email confirmation and immediate deletion (non-breaking)
+
+`POST /deletion/intake` response gains `confirmation` (`"email"` | `"none"`).
+With `Deletion:ConfirmByEmail` on (production), it is `"email"` and
+`grace_until` is `null` until the emailed link is confirmed; clients that read
+only `grace_until` must treat `null` as "awaiting email confirmation".
+New anonymous `GET /deletion/confirm?t=` (landing page) and `POST
+/deletion/confirm?t=` (redeems the single-use token; `200`, `410`, `429`).
+New authenticated `POST /deletion/immediate` (`204`; `404` unless
+`Deletion:AllowImmediate`, which production never sets). [#52](https://github.com/balsm-health/Balsm-API-DotNet/pull/52)
+
+## 2026-12-01 — Auth: add email + password to an Apple/Google account; name at social sign-up (non-breaking, additive)
+
+New operations `Auth_StartEmailIdentity` — `POST /account/identities/email/start` `{email, language?}` → `200 {"data":{"expires_in_seconds":600}}` | `400 InvalidEmail` | `409 EmailInUse` / `ProviderAlreadyLinked` | `423 AccountLocked` | `429 RateLimitExceeded` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+and `Auth_CompleteEmailIdentity` — `POST /account/identities/email/complete` `{email, code, password}` → `200` (same body as `GET /account/identities`) | `400 WeakPassword` / `InvalidEmail` | `422 InvalidCode` | `409 EmailInUse` / `ProviderAlreadyLinked` | `423` | `429` ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+`DELETE /account/identities/{provider}` now also takes `email`, and `can_disconnect` is true for every method while the user has more than one ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+`OidcRequest` gains optional `given_name` / `family_name` (`POST /auth/apple`): saved to the profile when the sign-in creates the account, never over a name already set; `POST /auth/google` reads the ID token's name claims the same way ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+Consumer: `balsm_app` `AuthApi.startEmailIdentity` / `completeEmailIdentity` / `signInWithApple` ([balsm_app#187](https://github.com/balsm-health/balsm_app/pull/187)) ([#53](https://github.com/balsm-health/Balsm-API-DotNet/pull/53))
+
+## 2026-11-28 — Auth: social sign-in switch-off keeps existing users (non-breaking)
+
+`POST /auth/google` and `POST /auth/apple`: while `SocialSignIn:Enabled` is
+false an existing Apple/Google identity now signs in (`200`); only a sign-in
+that would create an account returns `404`, as does a provider whose client id
+is not configured. `POST /auth/google` now declares `401` (invalid ID token).
+`POST /auth/apple/notifications` is processed whatever `SocialSignIn:Enabled`
+says; its `404` now means `Apple:ClientId` is not configured. `OidcRequest.country_code`
+is no longer listed as required in the schema (it never was at binding: the
+action's own `400 CountryCodeRequired` still applies).
+Consumer: `balsm_app` `AuthApi.signInWithGoogle` / `signInWithApple`.
+
+## 2026-11-28 — Auth: Apple server-to-server notifications (non-breaking, additive)
+
+New operation `Auth_AppleServerNotification` — `POST /auth/apple/notifications`
+(`all.json`). Called by Apple, not by the app: anonymous, authenticated by the
+Apple-signed `payload` JWT. `200` for a valid payload (unknown `sub` or event
+type included), `400` when the JWT fails validation, `404` when
+`Apple:ClientId` is not configured, `429` per-IP rate limit. Consumer: Apple
+(URL registered in the Apple Developer portal). Contract:
+`docs/architecture/c4/apple-sign-in/`.
+
+## 2026-11-28 — Auth: Apple sign-in nonce + authorization code (behavioral)
+
+`POST /auth/apple` (`all.json`): `nonce` is now required — the
+raw value whose SHA-256 hex must equal the ID token's `nonce` claim; missing or
+mismatched returns `401` (now declared). `authorization_code` is exchanged with
+Apple for a refresh token kept encrypted for revocation at account deletion; a
+failed exchange never fails sign-in. No schema change (both fields already
+existed). The endpoint is off (`SocialSignIn:Enabled`), so no client is
+affected yet. Consumer: `balsm_app` `AuthApi.signInWithApple`.
+
 ## 2026-11-25 — Platform: pregnancy week artwork moves to the shared media contract (BREAKING)
 
 `BabyDto.illustration` (`IllustrationDto`: `key`, `credit`, `source_url`,

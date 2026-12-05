@@ -104,6 +104,44 @@ namespace Balsm.Auth.Infrastructure.Migrations
                     b.ToTable("otp_challenge", "public");
                 });
 
+            modelBuilder.Entity("Balsm.Auth.Domain.Entities.ReauthChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ConsumedAt");
+
+                    b.ToTable("reauth_challenge", "public");
+                });
+
             modelBuilder.Entity("Balsm.Auth.Domain.Entities.UserIdentity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -112,11 +150,23 @@ namespace Balsm.Auth.Infrastructure.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<DateTime?>("AppleConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("apple_consent_at");
+
+                    b.Property<byte[]>("AppleRefreshTokenCiphertext")
+                        .HasColumnType("bytea")
+                        .HasColumnName("apple_refresh_token_ciphertext");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("EmailCanonical")
+                        .HasColumnType("text")
+                        .HasColumnName("email_canonical");
 
                     b.Property<DateTime?>("EmailConfirmedAt")
                         .HasColumnType("timestamp with time zone")
@@ -151,8 +201,16 @@ namespace Balsm.Auth.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EmailCanonical")
+                        .IsUnique()
+                        .HasFilter("provider = 'email'");
+
                     b.HasIndex("Provider", "ProviderSubject")
                         .IsUnique();
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique()
+                        .HasFilter("provider <> 'email'");
 
                     b.ToTable("user_identities", "public", t =>
                         {

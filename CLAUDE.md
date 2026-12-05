@@ -187,7 +187,7 @@ Every endpoint add/change/remove ships with a matching update to the module's In
 - One collection per module: `docs/api/insomnia/{module}.yaml` (e.g. `identity.yaml`, `prescription.yaml`, `pos.yaml`).
 - **Binding rule — no exceptions:** every API change (add / modify / rename / delete an endpoint, request DTO, response DTO, route, auth requirement, or query/filter param) MUST update the owning module's collection in the **same commit/PR**. A controller change with no matching `docs/api/insomnia/*.yaml` diff is an incomplete change and fails review. New module ⇒ new collection file.
 - **Current collections (keep this list in sync when a module is added or removed):**
-  - `auth.yaml` — `AuthController` (`/auth/*`)
+  - `auth.yaml` — `AuthController` (`/auth/*`) + `AccountIdentitiesController` (`/account/identities*`)
   - `account.yaml` — `AccountController` (`/account/*`)
   - `deletion.yaml` — `DeletionController` (`/deletion/*`)
   - `disclosure.yaml` — `DisclosureController` (`/disclosure/*`)

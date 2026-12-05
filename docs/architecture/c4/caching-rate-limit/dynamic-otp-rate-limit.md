@@ -5,7 +5,7 @@ and atomic — a plain get/set cache would let concurrent requests on different 
 the limit (read-modify-write race). Redis Lua script performs INCR + PEXPIRE + limit check
 in one atomic server-side step.
 
-**Trust boundary & auth:** Redis is inside the Cloud VPC (Railway private network),
+**Trust boundary & auth:** Redis is on the deploy host's private network,
 reached with connection-string auth over TLS. Rate-limit keys carry no PHI —
 `otp:email:{email}` contains the account email (non-PHI cloud data per P001) with a
 bounded TTL; nothing else is stored.

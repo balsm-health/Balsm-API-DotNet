@@ -70,10 +70,9 @@ builder.Environment.EnsureKnownName();
 if (builder.Environment.GetDeploymentEnvironment() == DeploymentEnvironment.Staging)
     builder.Configuration.AddJsonFile("appsettings.Production.json", optional: false, reloadOnChange: false);
 
-builder.Configuration
-    .AddJsonFile("appsettings.Build.json", optional: true, reloadOnChange: false)
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables();
+// Testing skips the per-box files (see AddPerBoxSettings).
+builder.Configuration.AddPerBoxSettings(builder.Environment);
+builder.Configuration.AddEnvironmentVariables();
 
 // Configure service hosting for platform-native daemons
 builder.Host.UseWindowsService();
@@ -370,6 +369,20 @@ if (adminPortalEnabled)
 // Register composition-root services
 builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IFirstRunOrchestrator, Balsm.API.Services.FirstRunOrchestrator>();
 
+// Cross-module published interfaces (Deletion consumes Auth's Apple grant
+// revoker and auth eraser). Wired here only — no module references another module's projects.
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAppleGrantRevoker,
+    Balsm.Auth.Infrastructure.Services.AppleGrantRevoker>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountAuthEraser,
+    Balsm.Auth.Infrastructure.Services.AccountAuthEraser>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountEmailLookup,
+    Balsm.Auth.Infrastructure.Services.AccountEmailLookup>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountReauthenticator,
+    Balsm.Auth.Infrastructure.Services.AccountReauthenticator>();
+builder.Services.AddScoped<Balsm.Auth.Infrastructure.Services.IReauthCodeMailer,
+    Balsm.Auth.Infrastructure.Services.ReauthCodeMailer>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IDeletedAccountRegistry,
+    Balsm.Deletion.Infrastructure.Services.DeletedAccountRegistry>();
 // Cross-module published interfaces for family linking (Identity consumes the
 // EmergencyQr and Account ones; Deletion consumes Identity's eraser). Wired here only — no module references
 // another module's projects.
@@ -463,7 +476,7 @@ app.MapBalsmOpenApi();
 
 if (!isStandalone)
 {
-    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Railway, etc.)
+    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Traefik)
     // that forwards plain HTTP with X-Forwarded-Proto: https. Honor it so the
     // app sees the real scheme; otherwise UseHttpsRedirection 307s every request
     // into a redirect loop. KnownNetworks/KnownProxies are cleared because the
