@@ -41,7 +41,7 @@ public sealed class ExchangeAppleTokenHandler(
             .FirstOrDefaultAsync(i => i.Provider == provider && i.ProviderSubject == payload.Subject, ct);
 
         bool isNew = identity is null;
-        bool firstEmail = false;
+        bool storedNoEmail = false;
         Guid userId;
 
         if (isNew)
@@ -62,9 +62,9 @@ public sealed class ExchangeAppleTokenHandler(
         {
             userId = identity!.UserId;
             // Apple can create the account without an address (the first
-            // authorization's token carried none); the first one it sends later
-            // completes the sign-up as if it had come then.
-            firstEmail = identity.EmailNormalized is null && email is not null;
+            // authorization's token carried none); the first one it sends later,
+            // in either ID token, completes the sign-up as if it had come then.
+            storedNoEmail = identity.EmailNormalized is null;
             identity.RefreshProviderEmail(email);
             if (payload.EmailVerified && email is not null && identity.EmailConfirmedAt is null)
                 identity.ConfirmEmail(DateTime.UtcNow);
@@ -72,7 +72,23 @@ public sealed class ExchangeAppleTokenHandler(
 
         // A sign-in is a fresh consent: Apple revoke events older than this are stale.
         identity.MarkAppleConsent(DateTime.UtcNow);
-        await AppleIdentitySupport.CaptureRefreshTokenAsync(appleTokens, cipher, logger, identity, cmd.AuthorizationCode, ct);
+        var exchangedIdToken = await AppleIdentitySupport.CaptureRefreshTokenAsync(
+            appleTokens, cipher, logger, identity, cmd.AuthorizationCode, ct);
+
+        // Apple can leave the email claim out of the app's ID token for an Apple
+        // ID that authorized Balsm before; the ID token its token endpoint issued
+        // for the same authorization still has it. Trusted only after validation
+        // and only for the same subject.
+        if (email is null && exchangedIdToken is not null)
+        {
+            var exchanged = await appleOidc.ValidateAsync(exchangedIdToken, ct);
+            if (exchanged is not null && exchanged.Subject == payload.Subject && !string.IsNullOrWhiteSpace(exchanged.Email))
+            {
+                email = exchanged.Email.Trim().ToLowerInvariant();
+                identity.RefreshProviderEmail(email);
+                if (exchanged.EmailVerified && identity.EmailConfirmedAt is null) identity.ConfirmEmail(DateTime.UtcNow);
+            }
+        }
 
         var accessToken = jwt.IssueAccessToken(userId, identity.EmailNormalized ?? string.Empty);
         var (refreshRaw, refreshHash) = jwt.IssueRefreshToken();
@@ -83,7 +99,7 @@ public sealed class ExchangeAppleTokenHandler(
         // verifies every address it shares, private-relay ones included, and
         // sends it on the first authorization, which is the one that creates;
         // when that one carried none, on the first sign-in that does.
-        if (isNew || firstEmail) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
+        if (isNew || (storedNoEmail && email is not null)) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
 
         return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
     }

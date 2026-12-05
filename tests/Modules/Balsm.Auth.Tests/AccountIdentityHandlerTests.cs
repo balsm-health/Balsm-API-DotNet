@@ -447,8 +447,8 @@ public sealed class AccountIdentityHandlerTests : IDisposable
 
         public override bool IsConfigured => true;
 
-        public override Task<string?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct) =>
-            Task.FromResult(ExchangeResult);
+        public override Task<AppleCodeExchange?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct) =>
+            Task.FromResult(ExchangeResult is null ? null : new AppleCodeExchange(ExchangeResult, null));
 
         public override Task<AppleRevokeOutcome> RevokeAsync(string refreshToken, CancellationToken ct)
         {

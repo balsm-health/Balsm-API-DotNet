@@ -34,9 +34,10 @@ public class AppleTokenClient(
         !string.IsNullOrWhiteSpace(TeamId) && !string.IsNullOrWhiteSpace(ClientId)
         && !string.IsNullOrWhiteSpace(KeyId) && !string.IsNullOrWhiteSpace(PrivateKey);
 
-    /// Returns Apple's refresh token for <paramref name="authorizationCode"/>,
-    /// or null on any failure (unconfigured, rejected, network, bad body).
-    public virtual async Task<string?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct)
+    /// Returns Apple's refresh token for <paramref name="authorizationCode"/>, with
+    /// the ID token Apple issues alongside it, or null on any failure
+    /// (unconfigured, rejected, network, bad body). Neither token is logged.
+    public virtual async Task<AppleCodeExchange?> ExchangeCodeAsync(string authorizationCode, CancellationToken ct)
     {
         if (!IsConfigured) return null;
         try
@@ -56,7 +57,9 @@ public class AppleTokenClient(
             }
 
             var body = await resp.Content.ReadFromJsonAsync<AppleTokenResponse>(ct).ConfigureAwait(false);
-            return string.IsNullOrWhiteSpace(body?.RefreshToken) ? null : body.RefreshToken;
+            return string.IsNullOrWhiteSpace(body?.RefreshToken)
+                ? null
+                : new AppleCodeExchange(body.RefreshToken, string.IsNullOrWhiteSpace(body.IdToken) ? null : body.IdToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -126,7 +129,13 @@ public class AppleTokenClient(
     }
 
     private sealed record AppleTokenResponse(
-        [property: JsonPropertyName("refresh_token")] string? RefreshToken);
+        [property: JsonPropertyName("refresh_token")] string? RefreshToken,
+        [property: JsonPropertyName("id_token")] string? IdToken);
 }
+
+/// <summary>What Apple's token endpoint returns for an authorization code.</summary>
+/// <param name="IdToken">The ID token issued with it; unvalidated until passed
+/// through <see cref="AppleOidcValidator"/>.</param>
+public sealed record AppleCodeExchange(string RefreshToken, string? IdToken);
 
 public enum AppleRevokeOutcome { Revoked, ConfigMissing, Failed }

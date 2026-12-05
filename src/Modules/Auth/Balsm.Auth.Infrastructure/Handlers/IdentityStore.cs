@@ -33,7 +33,8 @@ internal static class IdentityStore
                 i.Provider,
                 i.EmailNormalized,
                 DateTime.SpecifyKind(i.CreatedAt, DateTimeKind.Utc),
-                canDisconnect))
+                canDisconnect,
+                i.Provider == UserIdentity.EmailProvider && i.HasPassword))
             .ToList();
     }
 }

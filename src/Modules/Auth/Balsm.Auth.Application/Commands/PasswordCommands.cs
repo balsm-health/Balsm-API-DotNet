@@ -3,8 +3,12 @@ using MediatR;
 
 namespace Balsm.Auth.Application.Commands;
 
-/// Set or change the signed-in user's email-identity password.
-public sealed record SetPasswordCommand(Guid UserId, string Password) : IRequest;
+/// Set or change the signed-in user's email-identity password. A first-time set
+/// needs nothing more; changing an existing password needs <c>CurrentPassword</c>.
+/// Every refresh token is revoked except those of <c>KeepDeviceId</c> (the caller's
+/// own session); with no <c>KeepDeviceId</c> all of them are.
+public sealed record SetPasswordCommand(
+    Guid UserId, string Password, string? CurrentPassword = null, Guid? KeepDeviceId = null) : IRequest<Result>;
 
 /// Sign in with email + password (returning users who have set a password).
 public sealed record PasswordSignInCommand(

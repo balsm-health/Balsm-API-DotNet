@@ -4,11 +4,26 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-05 — Auth: Apple email from the code-exchange ID token (non-breaking)
+
+No contract change. When the app's Apple ID token carries no email (an Apple ID that authorized Balsm before), `POST /auth/apple` validates the ID token Apple's token endpoint returns for the same `authorization_code` and, for the same subject, takes the email from it: the Apple identity gets its snapshot and a new account its `email` identity ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
+
 ## 2026-12-05 — Auth: Apple email sign-in when the address arrives late; `GET /account/self` 401 for a deleted account (non-breaking)
 
 No contract change. An Apple account created from a token without an email now gets its confirmed, password-less `email` identity on the first later `POST /auth/apple` whose token carries an address (same skip rules as at sign-up) ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
 `GET /account/self` with a valid token for an account that no longer exists answers `401` instead of `409` ([#65](https://github.com/balsm-health/Balsm-API-DotNet/pull/65))
 
+## 2026-12-04 — Auth: `POST /auth/password` keeps the caller's session; changing needs the current password (non-breaking for first-time set)
+
+Body: `{"password":"…","current_password":"…"?,"device_id":"<uuid>"?}`. `device_id` (the same one used at sign-in) keeps that device's refresh tokens alive while every other session's are revoked; without it all are revoked as before. When the email identity already has a password, `current_password` is required: `403 {"error":{"code":"CurrentPasswordRequired"}}` when missing, `403 CurrentPasswordInvalid` when wrong, and wrong guesses count towards the password sign-in lock (`423 AccountLocked` + `Retry-After`). First-time set (`has_password: false`) needs neither. Apps that already change a password must now send `current_password` ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
+
+## 2026-12-04 — Auth: `has_password` on each sign-in method (non-breaking, additive)
+
+Each item of `GET /account/identities` (and of the lists returned by `POST /account/identities/google|apple|email/complete` and `DELETE /account/identities/{provider}`) gains `has_password: boolean`: `true` only for the `email` provider when a password is set, always `false` for `apple` and `google`. Nothing else about the password is exposed. The app offers "Set password" when the `email` row has `has_password: false` (e.g. after a Google/Apple sign-up) and sets it with `POST /auth/password` ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
+
+## 2026-12-04 — Auth: emailed codes accepted as shown in the email (non-breaking)
+
+No contract change. `code` on `POST /auth/password/reset`, `POST /auth/otp/verify`, `POST /account/identities/email/complete` and deletion re-authentication is now read the way people enter it: spaces (including no-break/thin spaces) and dashes are ignored and Arabic-Indic digits read as ASCII, so a code pasted from the email's `482 913` display matches. Previously the gap made a correct code a `401` (and spent one of the challenge's tries) ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
 ## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
 
 No contract change. When `POST /auth/google` or `POST /auth/apple` creates an account (`is_new_user: true`) and the provider vouches for an email (Google `email_verified`; any Apple address, private relay included), the account also gets a confirmed, password-less `email` identity for that address: `GET /account/identities` lists `email` beside the social row, both with `can_disconnect: true`, and email-code / magic-link sign-in for the address opens the same account. Skipped when the mailbox already signs in to another account (sign-in still succeeds); never on returning sign-ins or connects. `POST /account/identities/email/start|complete` answers `ProviderAlreadyLinked` for these accounts; add a password with `POST /auth/password` instead ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))

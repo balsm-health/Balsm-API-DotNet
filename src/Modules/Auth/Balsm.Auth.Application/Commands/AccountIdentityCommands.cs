@@ -8,7 +8,8 @@ namespace Balsm.Auth.Application.Commands;
 /// <param name="Email">The address on the identity, if the provider shared one.</param>
 /// <param name="LinkedAt">When the identity was created (UTC).</param>
 /// <param name="CanDisconnect">False only for the last sign-in method.</param>
-public sealed record AccountIdentityDto(string Provider, string? Email, DateTime LinkedAt, bool CanDisconnect);
+/// <param name="HasPassword">True only for the email identity when a password is set; always false for Apple and Google. Never carries the password itself.</param>
+public sealed record AccountIdentityDto(string Provider, string? Email, DateTime LinkedAt, bool CanDisconnect, bool HasPassword);
 
 /// <summary>Lists the signed-in user's sign-in methods.</summary>
 public sealed record ListAccountIdentitiesQuery(Guid UserId) : IRequest<IReadOnlyList<AccountIdentityDto>>;

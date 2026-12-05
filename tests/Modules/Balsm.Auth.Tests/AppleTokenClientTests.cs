@@ -23,8 +23,8 @@ public sealed class AppleTokenClientTests
         var first = await client.ExchangeCodeAsync("code-1", CancellationToken.None);
         var second = await client.ExchangeCodeAsync("code-2", CancellationToken.None);
 
-        first.Should().Be("r-1");
-        second.Should().Be("r-1");
+        first!.RefreshToken.Should().Be("r-1");
+        second!.RefreshToken.Should().Be("r-1");
         handler.Requests.Select(r => r.Url).Should().Equal(TokenUrl, TokenUrl);
     }
 
@@ -40,6 +40,16 @@ public sealed class AppleTokenClientTests
         form["code"].Should().Be("code-1");
         form["grant_type"].Should().Be("authorization_code");
         AssertClientSecret(form["client_secret"]);
+    }
+
+    [Fact]
+    public async Task ExchangeCode_ReturnsTheResponsesIdToken()
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{"refresh_token":"r-1","id_token":"i-1"}"""));
+
+        var result = await Client(handler).ExchangeCodeAsync("code-1", CancellationToken.None);
+
+        result.Should().Be(new AppleCodeExchange("r-1", "i-1"));
     }
 
     [Fact]
