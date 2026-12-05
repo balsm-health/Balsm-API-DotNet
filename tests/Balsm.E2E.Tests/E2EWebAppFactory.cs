@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -11,6 +14,13 @@ public sealed class E2EWebAppFactory : WebApplicationFactory<Program>
 {
     private readonly string _localDb = Path.Combine(Path.GetTempPath(), $"balsm-e2e-{Guid.NewGuid():N}.db");
     private readonly string _cloudDb = Path.Combine(Path.GetTempPath(), $"balsm-e2e-cloud-{Guid.NewGuid():N}.db");
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        TestIsolationGuard.Assert(host.Services.GetRequiredService<IConfiguration>());
+        return host;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -31,6 +41,7 @@ public sealed class E2EWebAppFactory : WebApplicationFactory<Program>
             ["Recovery:Secret"] = "test-recovery-secret",
             ["Resend:ApiKey"] = "",
             ["Sentry:Dsn"] = "",
+            ["Redis:ConnectionString"] = "",
             ["CareDirectory:ImportOnStartup"] = "false",
         })
         {

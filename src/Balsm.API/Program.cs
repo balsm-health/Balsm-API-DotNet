@@ -70,10 +70,9 @@ builder.Environment.EnsureKnownName();
 if (builder.Environment.GetDeploymentEnvironment() == DeploymentEnvironment.Staging)
     builder.Configuration.AddJsonFile("appsettings.Production.json", optional: false, reloadOnChange: false);
 
-builder.Configuration
-    .AddJsonFile("appsettings.Build.json", optional: true, reloadOnChange: false)
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables();
+// Testing skips the per-box files (see AddPerBoxSettings).
+builder.Configuration.AddPerBoxSettings(builder.Environment);
+builder.Configuration.AddEnvironmentVariables();
 
 // Configure service hosting for platform-native daemons
 builder.Host.UseWindowsService();
