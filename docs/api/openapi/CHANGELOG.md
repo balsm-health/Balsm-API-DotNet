@@ -4,17 +4,21 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-05 — Auth: Apple email from the code-exchange ID token (non-breaking)
+
+No contract change. When the app's Apple ID token carries no email (an Apple ID that authorized Balsm before), `POST /auth/apple` validates the ID token Apple's token endpoint returns for the same `authorization_code` and, for the same subject, takes the email from it: the Apple identity gets its snapshot and a new account its `email` identity ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
+
 ## 2026-12-04 — Auth: `POST /auth/password` keeps the caller's session; changing needs the current password (non-breaking for first-time set)
 
-Body: `{"password":"…","current_password":"…"?,"device_id":"<uuid>"?}`. `device_id` (the same one used at sign-in) keeps that device's refresh tokens alive while every other session's are revoked; without it all are revoked as before. When the email identity already has a password, `current_password` is required: `403 {"error":{"code":"CurrentPasswordRequired"}}` when missing, `403 CurrentPasswordInvalid` when wrong, and wrong guesses count towards the password sign-in lock (`423 AccountLocked` + `Retry-After`). First-time set (`has_password: false`) needs neither. Apps that already change a password must now send `current_password` ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+Body: `{"password":"…","current_password":"…"?,"device_id":"<uuid>"?}`. `device_id` (the same one used at sign-in) keeps that device's refresh tokens alive while every other session's are revoked; without it all are revoked as before. When the email identity already has a password, `current_password` is required: `403 {"error":{"code":"CurrentPasswordRequired"}}` when missing, `403 CurrentPasswordInvalid` when wrong, and wrong guesses count towards the password sign-in lock (`423 AccountLocked` + `Retry-After`). First-time set (`has_password: false`) needs neither. Apps that already change a password must now send `current_password` ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
 
 ## 2026-12-04 — Auth: `has_password` on each sign-in method (non-breaking, additive)
 
-Each item of `GET /account/identities` (and of the lists returned by `POST /account/identities/google|apple|email/complete` and `DELETE /account/identities/{provider}`) gains `has_password: boolean`: `true` only for the `email` provider when a password is set, always `false` for `apple` and `google`. Nothing else about the password is exposed. The app offers "Set password" when the `email` row has `has_password: false` (e.g. after a Google/Apple sign-up) and sets it with `POST /auth/password` ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+Each item of `GET /account/identities` (and of the lists returned by `POST /account/identities/google|apple|email/complete` and `DELETE /account/identities/{provider}`) gains `has_password: boolean`: `true` only for the `email` provider when a password is set, always `false` for `apple` and `google`. Nothing else about the password is exposed. The app offers "Set password" when the `email` row has `has_password: false` (e.g. after a Google/Apple sign-up) and sets it with `POST /auth/password` ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
 
 ## 2026-12-04 — Auth: emailed codes accepted as shown in the email (non-breaking)
 
-No contract change. `code` on `POST /auth/password/reset`, `POST /auth/otp/verify`, `POST /account/identities/email/complete` and deletion re-authentication is now read the way people enter it: spaces (including no-break/thin spaces) and dashes are ignored and Arabic-Indic digits read as ASCII, so a code pasted from the email's `482 913` display matches. Previously the gap made a correct code a `401` (and spent one of the challenge's tries) ([#58](https://github.com/balsm-health/Balsm-API-DotNet/pull/58))
+No contract change. `code` on `POST /auth/password/reset`, `POST /auth/otp/verify`, `POST /account/identities/email/complete` and deletion re-authentication is now read the way people enter it: spaces (including no-break/thin spaces) and dashes are ignored and Arabic-Indic digits read as ASCII, so a code pasted from the email's `482 913` display matches. Previously the gap made a correct code a `401` (and spent one of the challenge's tries) ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))
 
 ## 2026-12-04 — Auth: new Google/Apple accounts also get an email sign-in (non-breaking)
 
