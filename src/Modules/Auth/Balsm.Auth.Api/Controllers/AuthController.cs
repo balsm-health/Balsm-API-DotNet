@@ -2,6 +2,7 @@ using Balsm.Auth.Application.Commands;
 using Balsm.Auth.Domain;
 using Balsm.Geofence.Domain;
 using Balsm.Infrastructure.Auth;
+using Balsm.SharedKernel.Results;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -359,7 +360,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [AllowAnonymous]
     public async Task<IActionResult> PasswordSignIn([FromBody] PasswordSignInRequest req, CancellationToken ct)
     {
-        Balsm.SharedKernel.Results.Result<AuthTokenResult> result;
+        Result<AuthTokenResult> result;
         try
         {
             result = await mediator.Send(
@@ -392,7 +393,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     {
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? User.FindFirstValue("sub") ?? Guid.Empty.ToString());
-        Balsm.SharedKernel.Results.Result result;
+        Result result;
         try
         {
             result = await mediator.Send(
