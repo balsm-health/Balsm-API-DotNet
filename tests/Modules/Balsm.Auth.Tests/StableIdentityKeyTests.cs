@@ -478,6 +478,60 @@ public sealed class StableIdentityKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task AppleSignUpWithoutEmail_LaterSignInWithEmail_AddsEmailIdentity()
+    {
+        var first = await AppleHandler(new AppleTokenPayload("a-late-1", null, false, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        var second = await AppleHandler(new AppleTokenPayload("a-late-1", "late@privaterelay.appleid.com", true, true, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        second.IsNewUser.Should().BeFalse();
+        second.UserId.Should().Be(first.UserId);
+        var identities = await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == first.UserId).ToListAsync();
+        identities.Select(i => i.Provider).Should().BeEquivalentTo(["apple", "email"]);
+        var email = identities.Single(i => i.Provider == UserIdentity.EmailProvider);
+        email.EmailNormalized.Should().Be("late@privaterelay.appleid.com");
+        email.EmailConfirmedAt.Should().NotBeNull();
+        email.HasPassword.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AppleReturningUserWithStoredEmail_AddsNoEmailIdentity()
+    {
+        // An Apple account that predates the rule: its snapshot already has the address.
+        var account = UserAccount.Create(countryCode: "EG", preferredLanguage: "ar-EG");
+        _accountDb.UserAccounts.Add(account);
+        await _accountDb.SaveChangesAsync();
+        _db.UserIdentities.Add(UserIdentity.Create(account.Id, "apple", "a-old-1", "old@icloud.com"));
+        await _db.SaveChangesAsync();
+
+        await AppleHandler(new AppleTokenPayload("a-old-1", "old@icloud.com", true, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (await _db.UserIdentities.AsNoTracking().Select(i => i.Provider).ToListAsync())
+            .Should().Equal("apple");
+    }
+
+    [Fact]
+    public async Task AppleSignUpWithoutEmail_LaterEmailOwnedByAnotherAccount_SkipsAndStillSignsIn()
+    {
+        var first = await AppleHandler(new AppleTokenPayload("a-late-2", null, false, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+        var other = await SeedEmailIdentityAsync("shared@icloud.com");
+
+        var second = await AppleHandler(new AppleTokenPayload("a-late-2", "shared@icloud.com", true, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        second.UserId.Should().Be(first.UserId);
+        second.AccessToken.Should().NotBeNullOrEmpty();
+        (await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == first.UserId).Select(i => i.Provider).ToListAsync())
+            .Should().Equal("apple");
+        (await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == UserIdentity.EmailProvider))
+            .UserId.Should().Be(other);
+    }
+
+    [Fact]
     public async Task SocialSignIn_ReturningUser_AddsNoEmailIdentity()
     {
         // An account that predates the rule: only the Google identity.
