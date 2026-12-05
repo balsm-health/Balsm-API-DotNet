@@ -70,17 +70,8 @@ builder.Environment.EnsureKnownName();
 if (builder.Environment.GetDeploymentEnvironment() == DeploymentEnvironment.Staging)
     builder.Configuration.AddJsonFile("appsettings.Production.json", optional: false, reloadOnChange: false);
 
-// The "Testing" environment (integration-test hosts) skips the two per-box files: a
-// developer's appsettings.Local.json points at their real databases and, being added
-// after the test host's own settings, would win over them. Tests must never touch
-// those databases.
-if (!builder.Environment.IsEnvironment("Testing"))
-{
-    builder.Configuration
-        .AddJsonFile("appsettings.Build.json", optional: true, reloadOnChange: false)
-        .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
-}
-
+// Testing skips the per-box files (see AddPerBoxSettings).
+builder.Configuration.AddPerBoxSettings(builder.Environment);
 builder.Configuration.AddEnvironmentVariables();
 
 // Configure service hosting for platform-native daemons
