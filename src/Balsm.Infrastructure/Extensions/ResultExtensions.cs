@@ -11,7 +11,16 @@ public static class ResultExtensions
         if (result.IsSuccess)
             return new OkObjectResult(result.Value);
 
-        return new ObjectResult(result.Error) { StatusCode = GetStatusCode(result.Error) };
+        var status = GetStatusCode(result.Error);
+        return status switch
+        {
+            StatusCodes.Status404NotFound => new NotFoundObjectResult(result.Error),
+            StatusCodes.Status409Conflict => new ConflictObjectResult(result.Error),
+            StatusCodes.Status422UnprocessableEntity => new UnprocessableEntityObjectResult(result.Error),
+            StatusCodes.Status401Unauthorized => new UnauthorizedObjectResult(result.Error),
+            StatusCodes.Status400BadRequest => new BadRequestObjectResult(result.Error),
+            _ => new ObjectResult(result.Error) { StatusCode = status }
+        };
     }
 
     public static IActionResult ToProblem(this Result result, HttpContext http)
@@ -29,9 +38,9 @@ public static class ResultExtensions
         return new ObjectResult(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
     }
 
-    private static int GetStatusCode(Error error)
+    private static int GetStatusCode(Error? error)
     {
-        var code = error.Code;
+        var code = error?.Code ?? string.Empty;
 
         if (code == "NotFound" || code.EndsWith(".NotFound", StringComparison.Ordinal))
             return StatusCodes.Status404NotFound;
