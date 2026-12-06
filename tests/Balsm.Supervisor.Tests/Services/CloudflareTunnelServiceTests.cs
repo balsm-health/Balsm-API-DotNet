@@ -128,7 +128,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
     {
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = _temp.Combine("missing") });
 
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         sut.ErrorMessage.Should().Be("cloudflared is not installed.");
         sut.IsRunning.Should().BeFalse();
@@ -139,7 +139,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
     {
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = WorkingFakeCloudflared() });
 
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         sut.IsRunning.Should().BeTrue();
         sut.TunnelType.Should().Be("quick");
@@ -155,7 +155,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
             TunnelUrl = RegisteredTunnelUrl,
         });
 
-        await sut.StartTunnelAsync("named", "synthetic-token", 5050);
+        await sut.StartTunnelAsync("named", "synthetic-token", 5060);
 
         sut.IsRunning.Should().BeTrue();
         sut.TunnelUrl.Should().Be(RegisteredTunnelUrl);
@@ -169,9 +169,9 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
             CloudflaredPath = WorkingFakeCloudflared(),
             TunnelUrl = RegisteredTunnelUrl,
         });
-        await sut.StartTunnelAsync("named", "synthetic-token", 5050);
+        await sut.StartTunnelAsync("named", "synthetic-token", 5060);
 
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         sut.TunnelType.Should().Be("quick");
         sut.TunnelUrl.Should().Be(QuickTunnelUrl);
@@ -188,7 +188,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
             """);
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = path });
 
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         sut.TunnelUrl.Should().BeNull();
         sut.ErrorMessage.Should().BeNull();
@@ -201,7 +201,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = path });
         File.Delete(path);
 
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         sut.ErrorMessage.Should().StartWith("Failed to start tunnel:");
         sut.IsRunning.Should().BeFalse();
@@ -211,7 +211,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
     public async Task StopTunnelAsync_WhenRunning_KillsProcessAndResetsState()
     {
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = WorkingFakeCloudflared() });
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         await sut.StopTunnelAsync();
 
@@ -264,7 +264,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
     public async Task StopAsync_WhenRunning_StopsTunnel()
     {
         var sut = await StartedSutAsync(new SupervisorOptions { CloudflaredPath = WorkingFakeCloudflared() });
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         await sut.StopAsync(CancellationToken.None);
 
@@ -279,7 +279,7 @@ public sealed class CloudflareTunnelServiceTests : IDisposable
             NullLogger<CloudflareTunnelService>.Instance);
         await sut.StartAsync(CancellationToken.None);
         await sut.ExecuteTask!;
-        await sut.StartTunnelAsync("quick", null, 5050);
+        await sut.StartTunnelAsync("quick", null, 5060);
 
         var act = sut.Dispose;
 

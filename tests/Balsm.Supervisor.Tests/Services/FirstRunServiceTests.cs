@@ -83,23 +83,23 @@ public sealed class FirstRunServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenServerHasNoAddresses_FallsBackToPort5050()
+    public async Task ExecuteAsync_WhenServerHasNoAddresses_FallsBackToPort5060()
     {
         var sut = CreateSut(new FakeServer());
 
         await RunToCompletionAsync(sut);
 
-        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5050/api/v1");
+        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5060/api/v1");
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenServerFeaturesThrow_FallsBackToPort5050()
+    public async Task ExecuteAsync_WhenServerFeaturesThrow_FallsBackToPort5060()
     {
         var sut = CreateSut(new ThrowingFeaturesServer());
 
         await RunToCompletionAsync(sut);
 
-        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5050/api/v1");
+        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5060/api/v1");
     }
 
     [Fact]

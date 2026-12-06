@@ -269,6 +269,6 @@ public sealed class AdminTunnelControllerTests : IDisposable
         StubHttpMessageHandler handler, CloudflareTunnelService tunnel, SupervisorOptions? options = null)
         => new(tunnel, Options.Create(options ?? new SupervisorOptions()), new StubHttpClientFactory(handler))
         {
-            ControllerContext = SupervisorFactory.ControllerContextFor("localhost", 5050)
+            ControllerContext = SupervisorFactory.ControllerContextFor("localhost", 5060)
         };
 }

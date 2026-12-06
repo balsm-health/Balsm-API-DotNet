@@ -38,7 +38,7 @@ services:
       # Production, the safe default (DevOtpCodePolicy fails closed on it).
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       DeploymentMode: Cloud
-      # Hard kill switch for the admin portal (:5051 / Supervisor / admin SPA +
+      # Hard kill switch for the admin portal (:5061 / Supervisor / admin SPA +
       # auth) — never exposed on cloud, independent of DeploymentMode.
       AdminPortal__Enabled: "false"
       PORT: ${APP_PORT:-8080}

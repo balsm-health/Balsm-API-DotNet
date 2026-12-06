@@ -29,8 +29,8 @@ public sealed class AdminModeControllerTests : IDisposable
 
     [Theory]
     [InlineData("{\"Server\":{\"Mode\":\"public\"}}", "public")]
-    [InlineData("{\"Server\":{\"Urls\":\"http://0.0.0.0:5050\"}}", "network")]
-    [InlineData("{\"Server\":{\"Urls\":\"http://localhost:5050\"}}", "local")]
+    [InlineData("{\"Server\":{\"Urls\":\"http://0.0.0.0:5060\"}}", "network")]
+    [InlineData("{\"Server\":{\"Urls\":\"http://localhost:5060\"}}", "local")]
     [InlineData("not json", "local")]
     public void Get_WithProductionConfig_ReportsPersistedMode(string config, string expectedMode)
     {
@@ -57,7 +57,7 @@ public sealed class AdminModeControllerTests : IDisposable
     {
         var sut = CreateSut();
 
-        var result = await sut.Put(new ModeChangeRequest { Mode = "cloud", Port = 5050 });
+        var result = await sut.Put(new ModeChangeRequest { Mode = "cloud", Port = 5060 });
 
         StatusOf(result).Should().Be(400);
         _lifetime.StopRequests.Should().Be(0);

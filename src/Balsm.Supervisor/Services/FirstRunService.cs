@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Services;
 
@@ -133,7 +134,7 @@ public sealed class FirstRunService : BackgroundService
             // Best effort
         }
 
-        return 5050;
+        return ServerPorts.Standalone;
     }
 
     // reason: spawns the OS browser (open / xdg-open / shell execute); a test run must not launch one.

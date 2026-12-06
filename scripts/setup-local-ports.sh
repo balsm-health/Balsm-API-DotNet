@@ -2,11 +2,11 @@
 # Transparently forward the standard web ports to the Balsm dev ports so the
 # admin panel is reachable WITHOUT a port in the URL:
 #
-#   http://balsm.local/admin    ->  127.0.0.1:5050
-#   https://balsm.local/admin   ->  127.0.0.1:5051
+#   http://balsm.local/admin    ->  127.0.0.1:5060
+#   https://balsm.local/admin   ->  127.0.0.1:5061
 #
 # This is a KERNEL redirect (pf on macOS, nftables/iptables on Linux). The app
-# keeps listening on 5050/5051 — nothing binds 80/443, the URL is not rewritten,
+# keeps listening on 5060/5061 — nothing binds 80/443, the URL is not rewritten,
 # the browser just talks to :80/:443 and the kernel swaps the destination port.
 #
 # Requires sudo (editing the firewall NAT table). Reversible:  setup-local-ports.sh down
@@ -19,8 +19,8 @@
 # Override ports:  HTTP_PORT=5000 HTTPS_PORT=5001 sudo bash scripts/setup-local-ports.sh up
 set -euo pipefail
 
-HTTP_PORT="${HTTP_PORT:-5050}"
-HTTPS_PORT="${HTTPS_PORT:-5051}"
+HTTP_PORT="${HTTP_PORT:-5060}"
+HTTPS_PORT="${HTTPS_PORT:-5061}"
 ACTION="${1:-up}"
 ANCHOR="balsm.local"
 PF_ANCHOR_FILE="/etc/pf.anchors/${ANCHOR}"

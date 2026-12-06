@@ -22,7 +22,7 @@ public sealed class AdminStatusControllerTests : IDisposable
 
         ((ObjectResult)result).Value.Should().BeOfType<ApiStatusResponse>()
             .Which.Should().Match<ApiStatusResponse>(s =>
-                s.IsRunning && s.Pid == Environment.ProcessId && s.HttpPort == 5050 && s.HttpsPort == 5051);
+                s.IsRunning && s.Pid == Environment.ProcessId && s.HttpPort == 5060 && s.HttpsPort == 5061);
     }
 
     public void Dispose()
