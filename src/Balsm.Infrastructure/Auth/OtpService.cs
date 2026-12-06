@@ -30,10 +30,11 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         return (code, codeHash, linkToken, linkTokenHash, DateTime.UtcNow.AddMinutes(ExpiryMinutes));
     }
 
-    // Constant-time comparison to prevent timing attacks
+    // Constant-time comparison to prevent timing attacks. The submitted code
+    // is read as typed or pasted from the email ("482 913"); see OtpCode.
     public bool Verify(string submittedCode, string storedHash)
     {
-        var submittedHash = ComputeHash(submittedCode);
+        var submittedHash = ComputeHash(OtpCode.Normalize(submittedCode));
         return CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(submittedHash),
             Encoding.UTF8.GetBytes(storedHash));
@@ -48,6 +49,16 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
+            if (kind == OtpEmailKind.DeletionReauth)
+            {
+                // This code guards account deletion: it never reaches a log,
+                // not even in dev (use Otp:DevCode there instead).
+                // Reported as sent, like the dev-code branch below: there is
+                // no provider to fail or refuse it.
+                logger.LogWarning("Resend not configured — deletion re-authentication code not sent");
+                return OtpDelivery.Sent;
+            }
+
             // Dev/test only: no email provider configured, so surface the code
             // in logs to keep the OTP flow usable end-to-end. In production the
             // Resend key is set and this branch never runs. Logs the code only —
@@ -76,6 +87,24 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         }
 
         return await SendViaResendAsync(email, message.Subject, message.Html, logo, ct);
+    }
+
+    /// <summary>
+    /// Emails the account-deletion confirmation link (with its cancel link) in
+    /// English or Arabic. Without a Resend key the email is not sent (logged
+    /// without the links or address).
+    /// </summary>
+    public async Task SendDeletionConfirmationAsync(
+        string email, string confirmUrl, string cancelUrl, string language, TimeSpan gracePeriod, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_resendApiKey))
+        {
+            logger.LogWarning("Resend not configured — deletion confirmation email not sent");
+            return;
+        }
+
+        var message = DeletionEmail.Render(language, confirmUrl, cancelUrl, gracePeriod);
+        await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
     }
 
     private async Task<OtpDelivery> SendViaResendAsync(string to, string subject, string html, byte[]? logo, CancellationToken ct)

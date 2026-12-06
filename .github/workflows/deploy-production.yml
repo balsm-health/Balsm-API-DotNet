@@ -86,11 +86,24 @@ jobs:
           # empty value leaves the existing file entry untouched.
           RESEND_API_KEY: ${{ secrets.PROD_RESEND_API_KEY || secrets.RESEND_API_KEY }}
           OTP_WEB_APP_URL: ${{ vars.PROD_OTP_WEB_APP_URL }}
+          DELETION_CONFIRM_BY_EMAIL: ${{ vars.PROD_DELETION_CONFIRM_BY_EMAIL || 'true' }}
+          # Never the staging values: the API refuses to boot in production with
+          # a grace period under 7 days.
+          DELETION_GRACE_PERIOD: ${{ vars.PROD_DELETION_GRACE_PERIOD || '7.00:00:00' }}
+          DELETION_PURGE_CRON: ${{ vars.PROD_DELETION_PURGE_CRON || '0 4 * * *' }}
           GOOGLE_CLIENT_ID: ${{ secrets.PROD_GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           APPLE_CLIENT_ID: ${{ secrets.PROD_APPLE_CLIENT_ID || secrets.APPLE_CLIENT_ID }}
+          SOCIAL_SIGN_IN_ENABLED: ${{ vars.PROD_SOCIAL_SIGN_IN_ENABLED || vars.SOCIAL_SIGN_IN_ENABLED }}
+          APPLE_TEAM_ID: ${{ vars.PROD_APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.PROD_APPLE_KEY_ID || secrets.APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.PROD_APPLE_PRIVATE_KEY || secrets.APPLE_PRIVATE_KEY }}
           SENTRY_DSN: ${{ secrets.PROD_SENTRY_DSN || secrets.SENTRY_DSN }}
           SENTRY_TRACES_SAMPLE_RATE: ${{ vars.PROD_SENTRY_TRACES_SAMPLE_RATE }}
           SENTRY_PROFILES_SAMPLE_RATE: ${{ vars.PROD_SENTRY_PROFILES_SAMPLE_RATE }}
+          # NetBird clients reach PostgreSQL on this private address (#37).
+          # Without it docker-compose.yml binds to 127.0.0.1 only.
+          POSTGRES_BIND_IP: ${{ vars.PROD_POSTGRES_BIND_IP || '10.65.0.4' }}
+          POSTGRES_HOST_PORT: ${{ vars.PROD_POSTGRES_HOST_PORT || '5432' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -100,11 +113,15 @@ jobs:
             -o UserKnownHostsFile=/dev/null \
             "$USERNAME@$HOST" \
             "REPO_DIR='$REPO_DIR' BRANCH='$BRANCH' \
-             RESEND_API_KEY='$RESEND_API_KEY' OTP_WEB_APP_URL='$OTP_WEB_APP_URL' \
+             RESEND_API_KEY='$RESEND_API_KEY' OTP_WEB_APP_URL='$OTP_WEB_APP_URL' DELETION_CONFIRM_BY_EMAIL='$DELETION_CONFIRM_BY_EMAIL' \
+             DELETION_GRACE_PERIOD='$DELETION_GRACE_PERIOD' DELETION_PURGE_CRON='$DELETION_PURGE_CRON' \
              GOOGLE_CLIENT_ID='$GOOGLE_CLIENT_ID' APPLE_CLIENT_ID='$APPLE_CLIENT_ID' \
+             SOCIAL_SIGN_IN_ENABLED='$SOCIAL_SIGN_IN_ENABLED' APPLE_TEAM_ID='$APPLE_TEAM_ID' \
+             APPLE_KEY_ID='$APPLE_KEY_ID' APPLE_PRIVATE_KEY='$APPLE_PRIVATE_KEY' \
              SENTRY_DSN='$SENTRY_DSN' \
              SENTRY_TRACES_SAMPLE_RATE='$SENTRY_TRACES_SAMPLE_RATE' \
              SENTRY_PROFILES_SAMPLE_RATE='$SENTRY_PROFILES_SAMPLE_RATE' \
+             POSTGRES_BIND_IP='$POSTGRES_BIND_IP' POSTGRES_HOST_PORT='$POSTGRES_HOST_PORT' \
              bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$REPO_DIR"
@@ -120,6 +137,16 @@ jobs:
             git stash push -m "deploy-autostash $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           fi
           git checkout "$BRANCH"
-          git pull --ff-only origin "$BRANCH"
+          # A commit made on the server, or one later squash-merged under a
+          # new SHA (#37), diverges from origin and stops a fast-forward.
+          # Keep such commits on a labelled branch, then match origin exactly.
+          # `git branch --list 'deploy-backup/*'` on the server shows them.
+          if [ -n "$(git rev-list "origin/$BRANCH..HEAD")" ]; then
+            backup="deploy-backup/$(date -u +%Y%m%dT%H%M%SZ)"
+            echo "Local commits on the server — keeping them on $backup:"
+            git log --oneline "origin/$BRANCH..HEAD"
+            git branch "$backup" HEAD
+          fi
+          git reset --hard "origin/$BRANCH"
           bash scripts/deploy-production.sh
           REMOTE

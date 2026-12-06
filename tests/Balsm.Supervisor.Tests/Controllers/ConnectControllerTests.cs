@@ -17,12 +17,12 @@ public sealed class ConnectControllerTests : IDisposable
     {
         var sut = new ConnectController(SupervisorFactory.CreateStatusService(new FakeHostApplicationLifetime()))
         {
-            ControllerContext = SupervisorFactory.ControllerContextFor("balsm.local", 5050)
+            ControllerContext = SupervisorFactory.ControllerContextFor("balsm.local", 5060)
         };
 
         var body = BodyOf(sut.Get());
 
-        body.GetProperty("apiUrl").GetString().Should().Be("http://balsm.local:5050/api/v1");
+        body.GetProperty("apiUrl").GetString().Should().Be("http://balsm.local:5060/api/v1");
     }
 
     public void Dispose()

@@ -40,4 +40,13 @@ public sealed class UserAccountProvisioner(AccountDbContext db) : IUserAccountPr
             return await ProvisionAsync(countryCode, preferredLanguage, ct);
         }
     }
+
+    public async Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(firstName) && string.IsNullOrWhiteSpace(lastName)) return;
+        var account = await db.UserAccounts.FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is null) return;
+        account.SeedName(firstName, lastName);
+        await db.SaveChangesAsync(ct);
+    }
 }

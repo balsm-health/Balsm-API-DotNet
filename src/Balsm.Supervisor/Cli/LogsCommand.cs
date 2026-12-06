@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Cli;
 
@@ -13,7 +14,7 @@ namespace Balsm.Supervisor.Cli;
 /// </summary>
 internal static class LogsCommand
 {
-    private const int DefaultHttpPort = 5050;
+    private const int DefaultHttpPort = ServerPorts.Standalone;
 
     public static async Task<int> RunAsync(string[] args, bool json)
     {

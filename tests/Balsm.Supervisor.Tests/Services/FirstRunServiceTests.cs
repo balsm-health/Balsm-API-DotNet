@@ -4,6 +4,7 @@ using Balsm.Supervisor.Services;
 using Balsm.Supervisor.Tests.Auth;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,6 +49,8 @@ public sealed class FirstRunServiceTests : IDisposable
         {
             FirstRunSentinelPath = SentinelPath,
             ConnectionInfoPath = connectionInfoPath ?? ConnectionInfoPath,
+            // Tests must never launch a real browser.
+            OpenBrowserOnFirstRun = false,
         });
         var network = new NetworkDiscoveryService(NullLogger<NetworkDiscoveryService>.Instance);
         var connectionInfo = new ConnectionInfoService(options, network, NullLogger<ConnectionInfoService>.Instance);
@@ -56,7 +59,8 @@ public sealed class FirstRunServiceTests : IDisposable
                 _credentials, [new Pbkdf2Hasher()], NullLogger<AdminAuthService>.Instance))
             .BuildServiceProvider();
 
-        return new FirstRunService(options, connectionInfo, network, server, provider, _logger);
+        var configuration = new ConfigurationBuilder().Build();
+        return new FirstRunService(options, configuration, connectionInfo, network, server, provider, _logger);
     }
 
     private static async Task RunToCompletionAsync(FirstRunService sut)
@@ -79,23 +83,23 @@ public sealed class FirstRunServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenServerHasNoAddresses_FallsBackToPort5050()
+    public async Task ExecuteAsync_WhenServerHasNoAddresses_FallsBackToPort5060()
     {
         var sut = CreateSut(new FakeServer());
 
         await RunToCompletionAsync(sut);
 
-        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5050/api/v1");
+        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5060/api/v1");
     }
 
     [Fact]
-    public async Task ExecuteAsync_WhenServerFeaturesThrow_FallsBackToPort5050()
+    public async Task ExecuteAsync_WhenServerFeaturesThrow_FallsBackToPort5060()
     {
         var sut = CreateSut(new ThrowingFeaturesServer());
 
         await RunToCompletionAsync(sut);
 
-        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5050/api/v1");
+        (await File.ReadAllTextAsync(ConnectionInfoPath)).Should().Contain("http://localhost:5060/api/v1");
     }
 
     [Fact]
@@ -122,5 +126,17 @@ public sealed class FirstRunServiceTests : IDisposable
 
         File.Exists(ConnectionInfoPath).Should().BeFalse();
         _logger.Entries.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Cloud", true, true, false)] // Cloud never opens a browser
+    [InlineData("Standalone", true, false, false)] // option off (Development)
+    [InlineData("Standalone", true, true, true)] // Standalone first run
+    [InlineData("Standalone", false, true, false)] // later run, setup pending
+    [InlineData("standalone", true, true, true)] // case-insensitive
+    [InlineData(null, true, true, true)] // mode defaults to Standalone
+    public void ShouldOpenBrowser_Decides(string? mode, bool isFirstRun, bool option, bool expected)
+    {
+        FirstRunService.ShouldOpenBrowser(mode, isFirstRun, option).Should().Be(expected);
     }
 }

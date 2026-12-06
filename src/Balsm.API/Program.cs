@@ -70,10 +70,9 @@ builder.Environment.EnsureKnownName();
 if (builder.Environment.GetDeploymentEnvironment() == DeploymentEnvironment.Staging)
     builder.Configuration.AddJsonFile("appsettings.Production.json", optional: false, reloadOnChange: false);
 
-builder.Configuration
-    .AddJsonFile("appsettings.Build.json", optional: true, reloadOnChange: false)
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables();
+// Testing skips the per-box files (see AddPerBoxSettings).
+builder.Configuration.AddPerBoxSettings(builder.Environment);
+builder.Configuration.AddEnvironmentVariables();
 
 // Configure service hosting for platform-native daemons
 builder.Host.UseWindowsService();
@@ -88,7 +87,7 @@ var isStandalone = deploymentMode.Equals("Standalone", StringComparison.OrdinalI
 var environmentName = builder.Environment.GetDeploymentEnvironment().ToTelemetryName();
 
 // Admin portal kill switch. The admin portal — the Supervisor module, the
-// self-signed HTTPS listener on :5051, the admin SPA, and the admin-auth
+// self-signed HTTPS listener on :5061, the admin SPA, and the admin-auth
 // middleware — is a self-hosted-only surface that must NEVER be exposed on a
 // cloud run. It defaults to on in Standalone and off otherwise, but
 // AdminPortal:Enabled is an explicit override that disables the entire surface
@@ -103,8 +102,8 @@ var adminPortalEnabled =
 // stripped host against a throwaway DB.
 var isOpenApiGenerationMode = builder.Configuration.GetValue<bool>("BALSM_GENERATE_OPENAPI");
 
-// Bind to URL from configuration (supports Server:Urls in appsettings)
-var serverUrls = builder.Configuration["Server:Urls"];
+// Bind to Server:Urls, else the mode's default port (Cloud 5050, Standalone 5060; see ServerPorts).
+var serverUrls = ServerPorts.ResolveUrls(builder.Configuration, isStandalone);
 
 if (adminPortalEnabled)
 {
@@ -115,15 +114,14 @@ if (adminPortalEnabled)
 
     if (cert is not null)
     {
-        var httpPort = 5050;
-        if (!string.IsNullOrEmpty(serverUrls) && Uri.TryCreate(
-                serverUrls.Replace("0.0.0.0", "localhost"), UriKind.Absolute, out var uri))
+        var httpPort = ServerPorts.Standalone;
+        if (Uri.TryCreate(serverUrls.Replace("0.0.0.0", "localhost"), UriKind.Absolute, out var uri))
         {
             httpPort = uri.Port;
         }
 
         // HTTPS port is configurable (Server:HttpsPort). Default keeps the dev
-        // convention (HTTP+1, e.g. 5050→5051); set 443 for a port-less URL when
+        // convention (HTTP+1, e.g. 5060→5061); set 443 for a port-less URL when
         // the service runs privileged. 80→443 is special-cased so a packaged
         // service only needs Server:Urls=http://0.0.0.0:80.
         var httpsPort = builder.Configuration.GetValue<int?>("Server:HttpsPort")
@@ -133,7 +131,7 @@ if (adminPortalEnabled)
         var serverMode = builder.Configuration["Server:Mode"];
         if (string.IsNullOrEmpty(serverMode))
         {
-            serverMode = serverUrls?.Contains("0.0.0.0") == true ? "network" : "local";
+            serverMode = serverUrls.Contains("0.0.0.0") ? "network" : "local";
         }
 
         var bindAll = serverMode is "network" or "public";
@@ -155,7 +153,7 @@ if (adminPortalEnabled)
         });
     }
 }
-else if (!string.IsNullOrEmpty(serverUrls))
+else
 {
     builder.WebHost.UseUrls(serverUrls);
 }
@@ -370,6 +368,20 @@ if (adminPortalEnabled)
 // Register composition-root services
 builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IFirstRunOrchestrator, Balsm.API.Services.FirstRunOrchestrator>();
 
+// Cross-module published interfaces (Deletion consumes Auth's Apple grant
+// revoker and auth eraser). Wired here only — no module references another module's projects.
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAppleGrantRevoker,
+    Balsm.Auth.Infrastructure.Services.AppleGrantRevoker>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountAuthEraser,
+    Balsm.Auth.Infrastructure.Services.AccountAuthEraser>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountEmailLookup,
+    Balsm.Auth.Infrastructure.Services.AccountEmailLookup>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountReauthenticator,
+    Balsm.Auth.Infrastructure.Services.AccountReauthenticator>();
+builder.Services.AddScoped<Balsm.Auth.Infrastructure.Services.IReauthCodeMailer,
+    Balsm.Auth.Infrastructure.Services.ReauthCodeMailer>();
+builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IDeletedAccountRegistry,
+    Balsm.Deletion.Infrastructure.Services.DeletedAccountRegistry>();
 // Cross-module published interfaces for family linking (Identity consumes the
 // EmergencyQr and Account ones; Deletion consumes Identity's eraser). Wired here only — no module references
 // another module's projects.
@@ -463,7 +475,7 @@ app.MapBalsmOpenApi();
 
 if (!isStandalone)
 {
-    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Railway, etc.)
+    // Cloud/hosted runs behind a TLS-terminating reverse proxy (Traefik)
     // that forwards plain HTTP with X-Forwarded-Proto: https. Honor it so the
     // app sees the real scheme; otherwise UseHttpsRedirection 307s every request
     // into a redirect loop. KnownNetworks/KnownProxies are cleared because the

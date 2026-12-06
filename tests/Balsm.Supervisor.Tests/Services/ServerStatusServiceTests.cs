@@ -86,8 +86,8 @@ public sealed class ServerStatusServiceTests : IDisposable
         status.IsRunning.Should().BeTrue();
         status.Pid.Should().Be(Environment.ProcessId);
         status.Mode.Should().Be("local");
-        status.HttpPort.Should().Be(5050);
-        status.HttpsPort.Should().Be(5051);
+        status.HttpPort.Should().Be(5060);
+        status.HttpsPort.Should().Be(5061);
         status.DbSizeBytes.Should().BeNull();
         status.Os.Should().NotBeNullOrEmpty();
     }
@@ -106,7 +106,7 @@ public sealed class ServerStatusServiceTests : IDisposable
     [InlineData("http://0.0.0.0:8080", null, 8080, 8081)]
     [InlineData("http://localhost:80", null, 80, 443)]
     [InlineData("http://localhost:7000", "7443", 7000, 7443)]
-    [InlineData("not a url", null, 5050, 5051)]
+    [InlineData("not a url", null, 5060, 5061)]
     public void GetStatus_WithServerUrls_DerivesHttpAndHttpsPorts(
         string urls, string? httpsPort, int expectedHttp, int expectedHttps)
     {
@@ -125,8 +125,8 @@ public sealed class ServerStatusServiceTests : IDisposable
     [Theory]
     [InlineData("""{ "Server": { "Mode": "network" } }""", "network")]
     [InlineData("""{ "Server": { "Mode": "public" } }""", "public")]
-    [InlineData("""{ "Server": { "Mode": "bogus", "Urls": "http://0.0.0.0:5050" } }""", "network")]
-    [InlineData("""{ "Server": { "Urls": "http://localhost:5050" } }""", "local")]
+    [InlineData("""{ "Server": { "Mode": "bogus", "Urls": "http://0.0.0.0:5060" } }""", "network")]
+    [InlineData("""{ "Server": { "Urls": "http://localhost:5060" } }""", "local")]
     [InlineData("""{ "Server": { } }""", "local")]
     [InlineData("""{ "Other": 1 }""", "local")]
     [InlineData("{ not json", "local")]

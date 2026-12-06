@@ -238,6 +238,7 @@ namespace Balsm.Account.Infrastructure.Migrations.Sqlite.Migrations
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                     b.Property<DateTime?>("ReleasedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT")
                         .HasColumnName("released_at");
 
