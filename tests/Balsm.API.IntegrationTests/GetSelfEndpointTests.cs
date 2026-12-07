@@ -13,7 +13,7 @@ namespace Balsm.API.IntegrationTests;
 public sealed class GetSelfEndpointTests(LiteWebAppFactory factory)
 {
     [Fact]
-    public async Task GetSelf_WhenAccountDoesNotExist_Returns404ProblemDetails()
+    public async Task GetSelf_WhenAccountDoesNotExist_Returns401ProblemDetails()
     {
         var client = factory.CreateClient();
         using var scope = factory.Services.CreateScope();
@@ -23,9 +23,9 @@ public sealed class GetSelfEndpointTests(LiteWebAppFactory factory)
 
         var response = await client.GetAsync("/account/self");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
         var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
-        problem!.Status.Should().Be(404);
+        problem!.Status.Should().Be(401);
     }
 }

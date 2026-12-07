@@ -48,7 +48,7 @@ public static class ResultExtensions
             return StatusCodes.Status409Conflict;
         if (code == "ValidationFailed" || code.EndsWith(".Validation", StringComparison.Ordinal))
             return StatusCodes.Status422UnprocessableEntity;
-        if (code == "Unauthorized")
+        if (code == "Unauthorized" || code.EndsWith(".Unauthorized", StringComparison.Ordinal))
             return StatusCodes.Status401Unauthorized;
         if (code == "Forbidden")
             return StatusCodes.Status403Forbidden;

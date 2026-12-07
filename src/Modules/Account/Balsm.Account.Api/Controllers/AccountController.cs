@@ -25,7 +25,6 @@ public sealed class AccountController(IMediator mediator) : ControllerBase
     [HttpGet("self")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetSelf(CancellationToken ct)
     {
 

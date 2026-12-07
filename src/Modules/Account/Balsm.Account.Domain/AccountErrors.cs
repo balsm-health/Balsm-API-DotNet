@@ -4,5 +4,5 @@ namespace Balsm.Account.Domain;
 
 public static class AccountErrors
 {
-    public static readonly Error NotFound = new("Account.NotFound", "Account not found.");
+    public static readonly Error NotFound = new("Account.Unauthorized", "Account not found.");
 }
