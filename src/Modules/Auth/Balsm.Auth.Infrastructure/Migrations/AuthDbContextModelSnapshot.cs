@@ -142,6 +142,112 @@ namespace Balsm.Auth.Infrastructure.Migrations
                     b.ToTable("reauth_challenge", "public");
                 });
 
+            modelBuilder.Entity("Balsm.Auth.Domain.Entities.SocialLinkTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("AppleRefreshTokenCiphertext")
+                        .HasColumnType("bytea")
+                        .HasColumnName("apple_refresh_token_ciphertext");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("CodeHash")
+                        .HasColumnType("text")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTime?>("CodeSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("code_sent_at");
+
+                    b.Property<int>("CodesSent")
+                        .HasColumnType("integer")
+                        .HasColumnName("codes_sent");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("country_code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("FamilyName")
+                        .HasColumnType("text")
+                        .HasColumnName("family_name");
+
+                    b.Property<string>("GivenName")
+                        .HasColumnType("text")
+                        .HasColumnName("given_name");
+
+                    b.Property<bool>("HiddenEmail")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hidden_email");
+
+                    b.Property<string>("Language")
+                        .HasColumnType("text")
+                        .HasColumnName("language");
+
+                    b.Property<DateTime?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_at");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderEmail")
+                        .HasColumnType("text")
+                        .HasColumnName("provider_email");
+
+                    b.Property<bool>("ProviderEmailVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("provider_email_verified");
+
+                    b.Property<string>("ProviderSubject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider_subject");
+
+                    b.Property<string>("TargetEmail")
+                        .HasColumnType("text")
+                        .HasColumnName("target_email");
+
+                    b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_user_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TargetUserId", "LastAttemptAt");
+
+                    b.ToTable("social_link_ticket", "public");
+                });
+
             modelBuilder.Entity("Balsm.Auth.Domain.Entities.UserIdentity", b =>
                 {
                     b.Property<Guid>("Id")

@@ -55,6 +55,11 @@ public static class AuthErrors
     public static readonly Error CurrentPasswordInvalid =
         new("CurrentPasswordInvalid", "The current password is wrong.");
 
+    /// <summary>The link ticket is unknown, used, or past its ten minutes: sign in
+    /// with the provider again to start over.</summary>
+    public static readonly Error LinkExpired =
+        new("LinkExpired", "This step has expired. Sign in again to start over.");
+
     /// <summary>The Apple/Google ID token failed validation (signature, audience,
     /// expiry or Apple nonce) on a link request.</summary>
     public static readonly Error InvalidProviderToken =

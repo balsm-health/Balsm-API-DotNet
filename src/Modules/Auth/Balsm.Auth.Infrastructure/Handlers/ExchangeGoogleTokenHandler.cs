@@ -14,7 +14,8 @@ public sealed class ExchangeGoogleTokenHandler(
     IUserAccountProvisioner accountProvisioner,
     GoogleOidcValidator googleOidc,
     IGeofenceService geofence,
-    JwtService jwt) : IRequestHandler<ExchangeGoogleTokenCommand, AuthTokenResult>
+    JwtService jwt,
+    OtpService otp) : IRequestHandler<ExchangeGoogleTokenCommand, AuthTokenResult>
 {
     public async Task<AuthTokenResult> Handle(ExchangeGoogleTokenCommand cmd, CancellationToken ct)
     {
@@ -25,47 +26,37 @@ public sealed class ExchangeGoogleTokenHandler(
         var payload = await googleOidc.ValidateAsync(cmd.IdToken, ct)
             ?? throw new UnauthorizedAccessException("Google ID token validation failed");
         // The account is keyed on `sub`; the email is a snapshot that may be
-        // absent and may change at Google. It never links to another identity.
+        // absent and may change at Google. It never links to another identity
+        // by itself: a match is offered, and linking takes a code (SocialLinkHandler).
         var email = string.IsNullOrWhiteSpace(payload.Email) ? null : payload.Email.Trim().ToLowerInvariant();
         const string provider = "google";
 
         var identity = await authDb.UserIdentities
             .FirstOrDefaultAsync(i => i.Provider == provider && i.ProviderSubject == payload.Subject, ct);
 
-        bool isNew = identity is null;
-        Guid userId;
-
-        if (isNew)
+        if (identity is null)
         {
             // Switched off: existing identities keep signing in, nobody new is created.
             if (!cmd.AllowNewAccounts) throw new SocialSignInUnavailableException();
-            var provisionedId = await accountProvisioner.ProvisionAsync(cmd.CountryCode, "en", ct);
-            userId = provisionedId;
-            // Only a new account takes the provider's name: it never replaces
-            // one the user chose.
-            await accountProvisioner.SeedNameAsync(userId, payload.GivenName, payload.FamilyName, ct);
+            var signUp = new SocialSignUpRequest(
+                provider, payload.Subject, email, payload.EmailVerified, cmd.CountryCode,
+                payload.GivenName, payload.FamilyName, null);
 
-            identity = UserIdentity.Create(userId, provider, payload.Subject, email);
-            if (payload.EmailVerified && email is not null) identity.ConfirmEmail(DateTime.UtcNow);
-            authDb.UserIdentities.Add(identity);
-        }
-        else
-        {
-            userId = identity!.UserId;
-            identity.RefreshProviderEmail(email);
-            if (payload.EmailVerified && email is not null && identity.EmailConfirmedAt is null)
-                identity.ConfirmEmail(DateTime.UtcNow);
+            // Google vouches for this address and it already signs in to an
+            // account: hold the sign-in back and let the person choose.
+            if (payload.EmailVerified && email is not null
+                && await SocialLinkTickets.FindEmailIdentityAsync(authDb, email, ct) is { } match)
+                throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, match, ct));
+
+            return await SocialSignUp.CreateAndSignInAsync(authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct);
         }
 
-        var accessToken = jwt.IssueAccessToken(userId, identity.EmailNormalized ?? string.Empty);
-        var (refreshRaw, refreshHash) = jwt.IssueRefreshToken();
-        authDb.UserRefreshTokens.Add(UserRefreshToken.Create(userId, refreshHash, cmd.DeviceId, DateTime.UtcNow.AddDays(30)));
+        identity.RefreshProviderEmail(email);
+        if (payload.EmailVerified && email is not null && identity.EmailConfirmedAt is null)
+            identity.ConfirmEmail(DateTime.UtcNow);
+
+        var result = SocialSignUp.IssueSession(authDb, jwt, identity.UserId, identity.EmailNormalized, cmd.DeviceId, isNewUser: false);
         await authDb.SaveChangesAsync(ct);
-
-        // A new account also signs in by email at the address Google verified.
-        // An unverified address is never one: it would sign in whoever typed it.
-        if (isNew) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, payload.EmailVerified ? email : null, ct);
-
-        return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
+        return result;
     }
 }

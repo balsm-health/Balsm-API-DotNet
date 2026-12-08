@@ -382,7 +382,10 @@ collection:
       404 when Google:ClientId is not configured). Invalid ID token returns 401.
       country_code is required (blank returns 400 CountryCodeRequired). Rate limited to 20 requests per
       10 minutes per IP (429 RateLimitExceeded + Retry-After), counted even
-      while disabled.
+      while disabled. A first sign-in whose verified email already signs in to
+      a Balsm account creates nothing and returns 409
+      {"error":{"code":"AccountLinkRequired","link":{...}}} with reason
+      email_match; continue in the Account link folder.
     meta:
       id: req_auth_google
       created: 1735689600000
@@ -419,7 +422,11 @@ collection:
       per IP (429 RateLimitExceeded + Retry-After), counted even while disabled.
       given_name / family_name are optional: the name Apple gives the app on the
       first authorization only, saved to the profile when this sign-in creates
-      the account (never over a name already set).
+      the account (never over a name already set). A first sign-in whose email
+      already signs in to a Balsm account (reason email_match), or whose address
+      Apple hid (Hide My Email or none; reason hidden_email), creates nothing
+      and returns 409 {"error":{"code":"AccountLinkRequired","link":{...}}};
+      continue in the Account link folder.
     meta:
       id: req_auth_apple
       created: 1735689600000
@@ -475,6 +482,109 @@ collection:
     body:
       mimeType: application/json
       text: "{\n  \"payload\": \"apple-signed-notification-jwt-placeholder\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: Account link
+  description: >-
+    After POST /auth/google or /auth/apple returns 409 AccountLinkRequired:
+    link the provider to the existing account (code, then verify) or create a
+    separate account. Anonymous; the link.ticket from the 409 is the
+    credential (10 minutes, one use). Example 409 body:
+    {"error":{"code":"AccountLinkRequired","link":{"ticket":"opaque-ticket-placeholder","reason":"email_match","provider":"google","email":"jane.doe@example.test","account_since":"2025-01","sign_in_methods":["email"],"has_password":true,"provider_already_linked":false,"linked_provider_email":null,"expires_in_seconds":600}}}
+  meta:
+    id: fld_auth_account_link
+    created: 1735689600000
+    modified: 1735689600000
+    sortKey: -1900
+  children:
+  - url: '{{ _.base_url }}/auth/social/link/code'
+    name: POST /auth/social/link/code
+    description: >-
+      Emails the 6-digit code to the existing account. email is used only for a
+      hidden_email ticket (the address the person says their account uses);
+      when no account uses it nothing is sent and the answer is the same 200
+      {"data":{"expires_in_seconds":540}}. 400 InvalidEmail (hidden ticket,
+      no or malformed email), 410 LinkExpired, 423 AccountLocked + Retry-After
+      (linking to that account paused 15 minutes after 3 wrong codes), 429
+      RateLimitExceeded + Retry-After (one code per 30 s, five per ticket).
+    meta:
+      id: req_auth_link_code
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1000
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"email\": \"jane.doe@example.test\",\n  \"language\": \"en\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/auth/social/link/verify'
+    name: POST /auth/social/link/verify
+    description: >-
+      Checks the code, links the provider to the existing account and returns
+      its session {"data":{"access_token","refresh_token","user_id","is_new_user":false}};
+      the account is emailed a heads-up. 401 {"error":{"code":"InvalidCode","attempts_left":2}},
+      423 AccountLocked + Retry-After on the third wrong code, 409
+      ProviderAlreadyLinked / IdentityInUse, 410 LinkExpired.
+    meta:
+      id: req_auth_link_verify
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -900
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"code\": \"482913\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/auth/social/link/separate'
+    name: POST /auth/social/link/separate
+    description: >-
+      Creates a new, empty account for the held-back sign-in instead and returns
+      its session (is_new_user true). The existing account is untouched. 404
+      while SocialSignIn:Enabled is false, 409 IdentityInUse, 410 LinkExpired.
+    meta:
+      id: req_auth_link_separate
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -800
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true

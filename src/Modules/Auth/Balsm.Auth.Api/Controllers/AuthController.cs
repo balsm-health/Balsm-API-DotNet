@@ -107,6 +107,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // invalid ID token
     [ProducesResponseType(StatusCodes.Status403Forbidden)] // CountryDenied
     [ProducesResponseType(StatusCodes.Status404NotFound)] // new account while SocialSignIn:Enabled is false, or Google not configured
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the verified email already has an account
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     public async Task<IActionResult> Google([FromBody] OidcRequest req, CancellationToken ct)
     {
@@ -130,6 +131,10 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         {
             return NotFound();
         }
+        catch (AccountLinkRequiredException ex)
+        {
+            return LinkRequired(ex.Offer);
+        }
     }
 
     // POST /auth/apple  (T073b)
@@ -141,6 +146,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // invalid ID token, missing or mismatched nonce
     [ProducesResponseType(StatusCodes.Status403Forbidden)] // CountryDenied
     [ProducesResponseType(StatusCodes.Status404NotFound)] // new account while SocialSignIn:Enabled is false, or Apple not configured
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the email already has an account, or Apple hid it
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     public async Task<IActionResult> Apple([FromBody] OidcRequest req, CancellationToken ct)
     {
@@ -164,6 +170,10 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         catch (SocialSignInUnavailableException)
         {
             return NotFound();
+        }
+        catch (AccountLinkRequiredException ex)
+        {
+            return LinkRequired(ex.Offer);
         }
     }
 
@@ -427,6 +437,161 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         return Ok(new { data = new { password_reset = true } });
     }
 
+    /// <summary>
+    /// Emails the 6-digit code that proves the existing account before an
+    /// Apple/Google sign-in is linked to it.
+    /// </summary>
+    /// <remarks>
+    /// Anonymous: the <c>ticket</c> from the sign-in's 409 <c>AccountLinkRequired</c>
+    /// is the credential (ten minutes, one use). For an <c>email_match</c> ticket the
+    /// code goes to the matched account and <c>email</c> is ignored. For a
+    /// <c>hidden_email</c> ticket (Apple Hide My Email) <c>email</c> is the address the
+    /// person says their account uses; when no account uses it nothing is sent and
+    /// the answer is the same 200, so this cannot reveal which addresses have accounts.
+    /// One code every 30 seconds and five per ticket (429 + <c>Retry-After</c>); 423
+    /// <c>AccountLocked</c> + <c>Retry-After</c> while linking to that account is paused
+    /// after three wrong codes.
+    /// </remarks>
+    [HttpPost("social/link/code")]
+    [AllowAnonymous]
+    [SocialSignInRateLimit]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType<SocialLinkCodeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)] // InvalidEmail
+    [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
+    [ProducesResponseType(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    [EndpointSummary("Send the code that proves the existing account")]
+    [EndpointDescription("Step one of linking a held-back Apple/Google sign-in to an existing Balsm account: emails a 6-digit code to that account.")]
+    [EndpointName("Auth_SocialLinkCode")]
+    [Tags("Auth/AccountLink")]
+    public async Task<IActionResult> SocialLinkCode([FromBody] SocialLinkCodeRequest req, CancellationToken ct)
+    {
+        var language = !string.IsNullOrWhiteSpace(req.Language)
+            ? req.Language
+            : Request.Headers.AcceptLanguage.ToString().Split(',')[0];
+        Result<int> result;
+        try
+        {
+            result = await mediator.Send(new SendSocialLinkCodeCommand(req.Ticket, req.Email, language), ct);
+        }
+        catch (OtpRateLimitException ex)
+        {
+            Response.Headers["Retry-After"] = ex.RetryAfterSeconds.ToString();
+            return StatusCode(429, new { error = new { code = "RateLimitExceeded" } });
+        }
+        catch (AccountLockedException ex)
+        {
+            return Locked(ex);
+        }
+        if (result.IsFailure) return LinkFailure(result.Error!);
+        return Ok(new SocialLinkCodeResponse(new SocialLinkCodeData(result.Value)));
+    }
+
+    /// <summary>
+    /// Redeems the emailed code: links the Apple/Google account to the existing
+    /// account and signs in to it.
+    /// </summary>
+    /// <remarks>
+    /// Anonymous: the <c>ticket</c> is the credential. Three tries per ticket: a wrong
+    /// code is 401 <c>InvalidCode</c> with <c>attempts_left</c>; the last wrong one, and
+    /// any try while linking to that account is paused (15 minutes), is 423
+    /// <c>AccountLocked</c> + <c>Retry-After</c>. Email sign-in keeps working meanwhile.
+    /// 409 <c>ProviderAlreadyLinked</c> when the account has another account of this
+    /// provider; 409 <c>IdentityInUse</c> when the Apple/Google account was meanwhile
+    /// connected elsewhere; 410 <c>LinkExpired</c> for an unknown, used or expired ticket.
+    /// On success the account is emailed a heads-up naming the provider.
+    /// </remarks>
+    [HttpPost("social/link/verify")]
+    [AllowAnonymous]
+    [SocialSignInRateLimit]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType<SocialSessionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)] // InvalidCode + attempts_left
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // ProviderAlreadyLinked, IdentityInUse
+    [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
+    [ProducesResponseType(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    [EndpointSummary("Link the Apple/Google account to the existing account")]
+    [EndpointDescription("Step two of linking: checks the emailed code, connects the provider to the existing account and returns its session.")]
+    [EndpointName("Auth_SocialLinkVerify")]
+    [Tags("Auth/AccountLink")]
+    public async Task<IActionResult> SocialLinkVerify([FromBody] SocialLinkVerifyRequest req, CancellationToken ct)
+    {
+        Result<AuthTokenResult> result;
+        try
+        {
+            result = await mediator.Send(new VerifySocialLinkCommand(req.Ticket, req.Code, req.DeviceId, req.DeviceLabel), ct);
+        }
+        catch (SocialLinkCodeRejected ex)
+        {
+            return Unauthorized(new { error = new { code = AuthErrors.InvalidCode.Code, attempts_left = ex.AttemptsLeft } });
+        }
+        catch (AccountLockedException ex)
+        {
+            return Locked(ex);
+        }
+        if (result.IsFailure) return LinkFailure(result.Error!);
+        return Ok(Session(result.Value!));
+    }
+
+    /// <summary>
+    /// Creates a separate account from a held-back Apple/Google sign-in, as a first
+    /// sign-in with an unknown email would, and signs in to it.
+    /// </summary>
+    /// <remarks>
+    /// Anonymous: the <c>ticket</c> is the credential, used once. The existing account
+    /// is not touched; its email keeps signing in to it, so the new account gets no
+    /// email sign-in when the mailbox is taken. 404 while <c>SocialSignIn:Enabled</c> is
+    /// false; 409 <c>IdentityInUse</c> when the Apple/Google account was meanwhile
+    /// connected elsewhere; 410 <c>LinkExpired</c>.
+    /// </remarks>
+    [HttpPost("social/link/separate")]
+    [AllowAnonymous]
+    [SocialSignInRateLimit]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType<SocialSessionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)] // SocialSignIn:Enabled is false
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // IdentityInUse
+    [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
+    [EndpointSummary("Create a separate account instead of linking")]
+    [EndpointDescription("The alternative to linking: creates a new, empty account for the held-back Apple/Google sign-in and returns its session.")]
+    [EndpointName("Auth_SocialLinkSeparate")]
+    [Tags("Auth/AccountLink")]
+    public async Task<IActionResult> SocialLinkSeparate([FromBody] SocialLinkSeparateRequest req, CancellationToken ct)
+    {
+        Result<AuthTokenResult> result;
+        try
+        {
+            result = await mediator.Send(
+                new CreateSeparateSocialAccountCommand(req.Ticket, req.DeviceId, req.DeviceLabel, SocialSignInEnabled), ct);
+        }
+        catch (SocialSignInUnavailableException)
+        {
+            return NotFound();
+        }
+        if (result.IsFailure) return LinkFailure(result.Error!);
+        return Ok(Session(result.Value!));
+    }
+
+    // 409 AccountLinkRequired: the sign-in was held back; the app offers link or separate.
+    private ObjectResult LinkRequired(AccountLinkOffer offer) =>
+        Conflict(new { error = new { code = "AccountLinkRequired", link = offer } });
+
+    private ObjectResult LinkFailure(Error error) => error.Code switch
+    {
+        "LinkExpired" => StatusCode(410, new { error = new { code = error.Code } }),
+        "InvalidEmail" => BadRequest(new { error = new { code = error.Code } }),
+        _ => Conflict(new { error = new { code = error.Code } }),
+    };
+
+    private static SocialSessionResponse Session(AuthTokenResult tokens) =>
+        new(new SocialSessionTokens(tokens.AccessToken, tokens.RefreshToken, tokens.UserId, tokens.IsNewUser));
+
     // 423 with Retry-After: too many failed attempts for this address, from a
     // code request, code verify, password reset or password sign-in. The apps
     // count down from Retry-After.
@@ -492,3 +657,28 @@ public sealed record RecoveryClaimRequest(string Email, string SupportToken, Gui
 public sealed record PasswordSignInRequest(string Email, string Password, Guid DeviceId, string DeviceLabel);
 public sealed record SetPasswordRequest(string Password, string? CurrentPassword = null, Guid? DeviceId = null);
 public sealed record ResetPasswordRequest(string Email, string Code, string NewPassword);
+
+/// <param name="Ticket">The <c>link.ticket</c> from the sign-in's 409 <c>AccountLinkRequired</c>.</param>
+/// <param name="Email">Hidden-email tickets only: the address the existing account signs in with.</param>
+/// <param name="Language">The app's language (<c>ar</c>, <c>en</c>); picks the email's language.</param>
+public sealed record SocialLinkCodeRequest(string Ticket, string? Email = null, string? Language = null);
+
+/// <summary>Body of a successful <c>POST /auth/social/link/code</c>.</summary>
+public sealed record SocialLinkCodeResponse(SocialLinkCodeData Data);
+
+/// <param name="ExpiresInSeconds">Seconds left to enter the code (the ticket's remaining life).</param>
+public sealed record SocialLinkCodeData(int ExpiresInSeconds);
+
+/// <param name="Ticket">The <c>link.ticket</c> from the sign-in's 409.</param>
+/// <param name="Code">The 6-digit code from the email, as typed or pasted.</param>
+public sealed record SocialLinkVerifyRequest(string Ticket, string Code, Guid DeviceId, string DeviceLabel);
+
+/// <param name="Ticket">The <c>link.ticket</c> from the sign-in's 409.</param>
+public sealed record SocialLinkSeparateRequest(string Ticket, Guid DeviceId, string DeviceLabel);
+
+/// <summary>Body of a successful link or separate-account request.</summary>
+public sealed record SocialSessionResponse(SocialSessionTokens Data);
+
+/// <summary>The session for the linked (or new) account.</summary>
+/// <param name="IsNewUser">True after <c>separate</c>, which creates the account; false after a link.</param>
+public sealed record SocialSessionTokens(string AccessToken, string RefreshToken, Guid UserId, bool IsNewUser);

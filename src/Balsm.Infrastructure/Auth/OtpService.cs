@@ -40,6 +40,14 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
             Encoding.UTF8.GetBytes(storedHash));
     }
 
+    // A random URL-safe token and its HMAC hash, for a bearer token the app
+    // holds (the account-link ticket). Only the hash is ever persisted.
+    public (string token, string tokenHash) GenerateToken()
+    {
+        var token = Base64UrlEncode(RandomNumberGenerator.GetBytes(LinkTokenBytes));
+        return (token, ComputeHash(token));
+    }
+
     // Hashes a raw magic-link token so callers can compare it to the stored
     // LinkTokenHash. The raw token never touches the database.
     public string HashToken(string token) => ComputeHash(token);
@@ -104,6 +112,23 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         }
 
         var message = DeletionEmail.Render(language, confirmUrl, cancelUrl, gracePeriod);
+        await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Tells an account that an Apple or Google account was linked to it at
+    /// sign-in (<see cref="ProviderLinkedEmail"/>). Without a Resend key the
+    /// email is not sent (logged without the address).
+    /// </summary>
+    public async Task SendProviderLinkedAsync(string email, string provider, string? language, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_resendApiKey))
+        {
+            logger.LogWarning("Resend not configured — provider-linked notice not sent");
+            return;
+        }
+
+        var message = ProviderLinkedEmail.Render(language, provider);
         await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
     }
 

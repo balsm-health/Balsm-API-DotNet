@@ -1,6 +1,5 @@
 using Balsm.Auth.Application.Commands;
 using Balsm.SharedKernel.Contracts;
-using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Geofence.Domain;
 using Balsm.Infrastructure.Auth;
@@ -19,8 +18,11 @@ public sealed class ExchangeAppleTokenHandler(
     AppleRefreshTokenCipher cipher,
     IGeofenceService geofence,
     JwtService jwt,
+    OtpService otp,
     ILogger<ExchangeAppleTokenHandler> logger) : IRequestHandler<ExchangeAppleTokenCommand, AuthTokenResult>
 {
+    private const string Provider = "apple";
+
     public async Task<AuthTokenResult> Handle(ExchangeAppleTokenCommand cmd, CancellationToken ct)
     {
         if (!appleOidc.IsConfigured) throw new SocialSignInUnavailableException();
@@ -34,73 +36,87 @@ public sealed class ExchangeAppleTokenHandler(
 
         // Keyed on `sub`. Apple sends the email only sometimes (reliably on the
         // first sign-in), so a token without one leaves the stored snapshot.
-        var email = string.IsNullOrWhiteSpace(payload.Email) ? null : payload.Email.Trim().ToLowerInvariant();
-        const string provider = "apple";
-
+        var email = Normalize(payload.Email);
         var identity = await authDb.UserIdentities
-            .FirstOrDefaultAsync(i => i.Provider == provider && i.ProviderSubject == payload.Subject, ct);
+            .FirstOrDefaultAsync(i => i.Provider == Provider && i.ProviderSubject == payload.Subject, ct);
 
-        bool isNew = identity is null;
-        bool storedNoEmail = false;
-        Guid userId;
+        if (identity is null) return await FirstSignInAsync(cmd, payload, email, ct);
 
-        if (isNew)
-        {
-            // Switched off: existing identities keep signing in, nobody new is created.
-            if (!cmd.AllowNewAccounts) throw new SocialSignInUnavailableException();
-            var provisionedId = await accountProvisioner.ProvisionAsync(cmd.CountryCode, "en", ct);
-            userId = provisionedId;
-            // Only a new account takes the provider's name: it never replaces
-            // one the user chose. Apple sends it on the first authorization only, so the app passes it along.
-            await accountProvisioner.SeedNameAsync(userId, cmd.GivenName, cmd.FamilyName, ct);
-
-            identity = UserIdentity.Create(userId, provider, payload.Subject, email);
-            if (payload.EmailVerified && email is not null) identity.ConfirmEmail(DateTime.UtcNow);
-            authDb.UserIdentities.Add(identity);
-        }
-        else
-        {
-            userId = identity!.UserId;
-            // Apple can create the account without an address (the first
-            // authorization's token carried none); the first one it sends later,
-            // in either ID token, completes the sign-up as if it had come then.
-            storedNoEmail = identity.EmailNormalized is null;
-            identity.RefreshProviderEmail(email);
-            if (payload.EmailVerified && email is not null && identity.EmailConfirmedAt is null)
-                identity.ConfirmEmail(DateTime.UtcNow);
-        }
+        var userId = identity.UserId;
+        // Apple can create the account without an address (the first
+        // authorization's token carried none); the first one it sends later,
+        // in either ID token, completes the sign-up as if it had come then.
+        var storedNoEmail = identity.EmailNormalized is null;
+        identity.RefreshProviderEmail(email);
+        if (payload.EmailVerified && email is not null && identity.EmailConfirmedAt is null)
+            identity.ConfirmEmail(DateTime.UtcNow);
 
         // A sign-in is a fresh consent: Apple revoke events older than this are stale.
         identity.MarkAppleConsent(DateTime.UtcNow);
         var exchangedIdToken = await AppleIdentitySupport.CaptureRefreshTokenAsync(
             appleTokens, cipher, logger, identity, cmd.AuthorizationCode, ct);
 
+        if (email is null && await ExchangedEmailAsync(exchangedIdToken, payload.Subject, ct) is { } exchanged)
+        {
+            email = exchanged.Email;
+            identity.RefreshProviderEmail(email);
+            if (exchanged.Verified && identity.EmailConfirmedAt is null) identity.ConfirmEmail(DateTime.UtcNow);
+        }
+
+        var result = SocialSignUp.IssueSession(authDb, jwt, userId, identity.EmailNormalized, cmd.DeviceId, isNewUser: false);
+        await authDb.SaveChangesAsync(ct);
+
+        // When the account was created without an address, the first one Apple
+        // sends becomes its email sign-in, as it would have at sign-up.
+        if (storedNoEmail && email is not null) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
+        return result;
+    }
+
+    private async Task<AuthTokenResult> FirstSignInAsync(
+        ExchangeAppleTokenCommand cmd, AppleTokenPayload payload, string? email, CancellationToken ct)
+    {
+        // Switched off: existing identities keep signing in, nobody new is created.
+        if (!cmd.AllowNewAccounts) throw new SocialSignInUnavailableException();
+
+        // The code is single-use and short-lived, so it is exchanged now even
+        // when the account is decided later: the refresh token waits on the ticket.
+        var (appleToken, exchangedIdToken) = await AppleIdentitySupport.ExchangeCodeAsync(
+            appleTokens, cipher, logger, Guid.Empty, cmd.AuthorizationCode, ct);
+
         // Apple can leave the email claim out of the app's ID token for an Apple
         // ID that authorized Balsm before; the ID token its token endpoint issued
         // for the same authorization still has it. Trusted only after validation
         // and only for the same subject.
-        if (email is null && exchangedIdToken is not null)
-        {
-            var exchanged = await appleOidc.ValidateAsync(exchangedIdToken, ct);
-            if (exchanged is not null && exchanged.Subject == payload.Subject && !string.IsNullOrWhiteSpace(exchanged.Email))
-            {
-                email = exchanged.Email.Trim().ToLowerInvariant();
-                identity.RefreshProviderEmail(email);
-                if (exchanged.EmailVerified && identity.EmailConfirmedAt is null) identity.ConfirmEmail(DateTime.UtcNow);
-            }
-        }
+        var verified = payload.EmailVerified;
+        var isPrivate = payload.IsPrivateEmail;
+        if (email is null && await ExchangedEmailAsync(exchangedIdToken, payload.Subject, ct) is { } exchanged)
+            (email, verified, isPrivate) = (exchanged.Email, exchanged.Verified, exchanged.IsPrivate);
 
-        var accessToken = jwt.IssueAccessToken(userId, identity.EmailNormalized ?? string.Empty);
-        var (refreshRaw, refreshHash) = jwt.IssueRefreshToken();
-        authDb.UserRefreshTokens.Add(UserRefreshToken.Create(userId, refreshHash, cmd.DeviceId, DateTime.UtcNow.AddDays(30)));
-        await authDb.SaveChangesAsync(ct);
+        // Apple verifies every address it shares, private-relay ones included.
+        var signUp = new SocialSignUpRequest(
+            Provider, payload.Subject, email, verified || email is not null, cmd.CountryCode,
+            cmd.GivenName, cmd.FamilyName, appleToken);
 
-        // A new account also signs in by email at the address Apple sent: Apple
-        // verifies every address it shares, private-relay ones included, and
-        // sends it on the first authorization, which is the one that creates;
-        // when that one carried none, on the first sign-in that does.
-        if (isNew || (storedNoEmail && email is not null)) await SocialSignUpEmailIdentity.TryAddAsync(authDb, userId, email, ct);
+        // Hide My Email (or no address at all) can match no account, so the
+        // person is asked whether they already have one. A shared address that
+        // signs in to an account is offered for linking.
+        if (SocialLinkTickets.IsHiddenAppleEmail(email, isPrivate))
+            throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, null, ct));
+        if (await SocialLinkTickets.FindEmailIdentityAsync(authDb, email!, ct) is { } match)
+            throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, match, ct));
 
-        return new AuthTokenResult(accessToken, refreshRaw, userId, isNew);
+        return await SocialSignUp.CreateAndSignInAsync(authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct);
     }
+
+    private async Task<(string Email, bool Verified, bool IsPrivate)?> ExchangedEmailAsync(
+        string? exchangedIdToken, string subject, CancellationToken ct)
+    {
+        if (exchangedIdToken is null) return null;
+        var exchanged = await appleOidc.ValidateAsync(exchangedIdToken, ct);
+        if (exchanged is null || exchanged.Subject != subject || Normalize(exchanged.Email) is not { } address) return null;
+        return (address, exchanged.EmailVerified, exchanged.IsPrivateEmail);
+    }
+
+    private static string? Normalize(string? email) =>
+        string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
 }

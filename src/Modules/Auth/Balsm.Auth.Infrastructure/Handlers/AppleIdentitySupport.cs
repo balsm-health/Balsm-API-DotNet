@@ -28,32 +28,45 @@ internal static class AppleIdentitySupport
         AppleTokenClient appleTokens, AppleRefreshTokenCipher cipher, ILogger logger,
         UserIdentity identity, string? code, CancellationToken ct)
     {
+        var (ciphertext, idToken) = await ExchangeCodeAsync(appleTokens, cipher, logger, identity.UserId, code, ct)
+            .ConfigureAwait(false);
+        if (ciphertext is not null) identity.SetAppleRefreshToken(ciphertext);
+        return idToken;
+    }
+
+    /// Exchanges <paramref name="code"/> for Apple's refresh token, encrypted, and
+    /// the (unvalidated) ID token that came with it; nulls when there is none.
+    /// <paramref name="userId"/> is for the log only (empty before an account exists).
+    /// Best effort, like <see cref="CaptureRefreshTokenAsync"/>.
+    public static async Task<(byte[]? Ciphertext, string? IdToken)> ExchangeCodeAsync(
+        AppleTokenClient appleTokens, AppleRefreshTokenCipher cipher, ILogger logger,
+        Guid userId, string? code, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(code))
         {
-            logger.LogInformation("Apple refresh token not requested for user {UserId}: no authorization code", identity.UserId);
-            return null;
+            logger.LogInformation("Apple refresh token not requested for user {UserId}: no authorization code", userId);
+            return (null, null);
         }
         if (!appleTokens.IsConfigured)
         {
-            logger.LogWarning("Apple refresh token not requested for user {UserId}: Apple key not configured (Apple:TeamId/ClientId/KeyId/PrivateKey)", identity.UserId);
-            return null;
+            logger.LogWarning("Apple refresh token not requested for user {UserId}: Apple key not configured (Apple:TeamId/ClientId/KeyId/PrivateKey)", userId);
+            return (null, null);
         }
         try
         {
             var exchange = await appleTokens.ExchangeCodeAsync(code, ct).ConfigureAwait(false);
             if (exchange is null)
             {
-                logger.LogWarning("Apple refresh token not obtained for user {UserId}", identity.UserId);
-                return null;
+                logger.LogWarning("Apple refresh token not obtained for user {UserId}", userId);
+                return (null, null);
             }
-            identity.SetAppleRefreshToken(cipher.Encrypt(exchange.RefreshToken));
-            return exchange.IdToken;
+            return (cipher.Encrypt(exchange.RefreshToken), exchange.IdToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning("Apple refresh token capture failed for user {UserId}: {ExceptionType}",
-                identity.UserId, ex.GetType().Name);
-            return null;
+                userId, ex.GetType().Name);
+            return (null, null);
         }
     }
 }

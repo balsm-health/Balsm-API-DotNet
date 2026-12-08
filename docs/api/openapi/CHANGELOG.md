@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-08 — Auth: link Apple/Google to an existing account at sign-in (**breaking** for first sign-ins)
+
+`POST /auth/google` and `POST /auth/apple` no longer create a second account when the first sign-in's verified email already signs in to a Balsm account, nor when Apple hides the address (Hide My Email, or no email). They create nothing and answer `409 {"error":{"code":"AccountLinkRequired","link":{ticket, reason, provider, email, account_since, sign_in_methods, has_password, provider_already_linked, linked_provider_email, expires_in_seconds}}}` (`reason`: `email_match` or `hidden_email`). New anonymous endpoints take the `ticket` (10 minutes, one use): `POST /auth/social/link/code` emails a 6-digit code to the existing account (for `hidden_email`, to the account of the `email` the person names; an address with no account gets the same `200` and no email), `POST /auth/social/link/verify` links and returns that account's session (`401 InvalidCode` + `attempts_left`; `423` after three wrong codes, pausing linking to that account for 15 minutes), `POST /auth/social/link/separate` creates the separate account as before. Migration: apps must handle the 409; until they do, such a first sign-in fails instead of creating a duplicate account. Returning sign-ins and first sign-ins with an unknown, shared email are unchanged ([#56](https://github.com/balsm-health/Balsm-API-DotNet/pull/56))
+
 ## 2026-12-05 — Auth: Apple email from the code-exchange ID token (non-breaking)
 
 No contract change. When the app's Apple ID token carries no email (an Apple ID that authorized Balsm before), `POST /auth/apple` validates the ID token Apple's token endpoint returns for the same `authorization_code` and, for the same subject, takes the email from it: the Apple identity gets its snapshot and a new account its `email` identity ([#66](https://github.com/balsm-health/Balsm-API-DotNet/pull/66))

@@ -53,6 +53,7 @@ public sealed class SocialSignUpNameTests : IDisposable
         _config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Secret"] = "test-secret-at-least-32-bytes-long!!",
+            ["Otp:HmacSecret"] = "test-otp-hmac-secret",
             ["Google:ClientId"] = "test-google-client",
             ["Apple:ClientId"] = "health.balsm.app",
             ["DobEncryption:Key"] = Convert.ToBase64String(new byte[32]),
@@ -129,8 +130,8 @@ public sealed class SocialSignUpNameTests : IDisposable
     [Fact]
     public async Task Apple_NewAccountWithName_SavesItToTheProfile()
     {
-        var result = await AppleHandler(ApplePayload("a-1"))
-            .Handle(AppleCommand(given: "Mona", family: "Hassan"), CancellationToken.None);
+        var result = await Separate(AppleHandler(ApplePayload("a-1"))
+            .Handle(AppleCommand(given: "Mona", family: "Hassan"), CancellationToken.None));
 
         result.IsNewUser.Should().BeTrue();
         (await NameAsync(result.UserId)).Should().Be(("Mona", "Hassan"));
@@ -139,10 +140,10 @@ public sealed class SocialSignUpNameTests : IDisposable
     [Fact]
     public async Task Apple_ReturningUserWithName_LeavesTheProfileAlone()
     {
-        var first = await AppleHandler(ApplePayload("a-1")).Handle(AppleCommand(), CancellationToken.None);
+        var first = await Separate(AppleHandler(ApplePayload("a-1")).Handle(AppleCommand(), CancellationToken.None));
 
-        await AppleHandler(ApplePayload("a-1"))
-            .Handle(AppleCommand(given: "Mona", family: "Hassan"), CancellationToken.None);
+        await Separate(AppleHandler(ApplePayload("a-1"))
+            .Handle(AppleCommand(given: "Mona", family: "Hassan"), CancellationToken.None));
 
         (await NameAsync(first.UserId)).Should().Be(((string?)null, (string?)null));
     }
@@ -201,14 +202,18 @@ public sealed class SocialSignUpNameTests : IDisposable
 
     private static ExchangeGoogleTokenCommand GoogleCommand() => new("id-token", TestDeviceId, "test", "EG");
 
+    private Task<AuthTokenResult> Separate(Task<AuthTokenResult> signIn) =>
+        SocialLinkTestSupport.OrSeparateAsync(signIn, _db, new UserAccountProvisioner(_accountDb), _config);
+
     private ExchangeAppleTokenHandler AppleHandler(AppleTokenPayload payload) => new(
         _db, new UserAccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload),
         new UnconfiguredAppleTokenClient(), new AppleRefreshTokenCipher(_config),
-        new AllowAllGeofence(), new JwtService(_config), NullLogger<ExchangeAppleTokenHandler>.Instance);
+        new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
+        NullLogger<ExchangeAppleTokenHandler>.Instance);
 
     private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload) => new(
         _db, new UserAccountProvisioner(_accountDb), new FakeGoogleValidator(_config, payload),
-        new AllowAllGeofence(), new JwtService(_config));
+        new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance));
 
     private sealed class NullDispatcher : Balsm.SharedKernel.Events.IDomainEventDispatcher
     {

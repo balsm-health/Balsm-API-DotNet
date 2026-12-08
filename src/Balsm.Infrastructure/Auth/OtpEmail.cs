@@ -23,6 +23,11 @@ public enum OtpEmailKind
     /// <summary>Re-authenticating a signed-in account before it is deleted.
     /// Code only: the code proves the account holder, and no link signs anyone in.</summary>
     DeletionReauth,
+
+    /// <summary>Proving the account holder before an Apple or Google account is
+    /// linked to an existing Balsm account at sign-in. Code only: the code links
+    /// and signs in through the app's own step, never through a link.</summary>
+    LinkProvider,
 }
 
 /// <summary>A rendered code email: subject line and HTML body.</summary>
@@ -162,6 +167,24 @@ public static class OtpEmail
             Button: string.Empty,
             LinkNote: string.Empty,
             IgnoreNote: "لم تطلب حذف حسابك؟ تجاهل هذه الرسالة وسيبقى حسابك كما هو — لن يُحذف شيء دون هذا الرمز."),
+        [(OtpEmailKind.LinkProvider, "en")] = new(
+            Subject: "Your code to link a sign-in to your Balsm account",
+            Chip: "LINK SIGN-IN",
+            Title: "Confirm it's you",
+            Preheader: "Your confirmation code expires in {0} minutes and can only be used once.",
+            Intro: "Someone signing in to Balsm with Google or Apple asked to link it to your Balsm.health account. If that was you, enter this code in the Balsm app. Don't share it with anyone — not even Balsm staff.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "Didn't ask for this? Ignore this email: nothing is linked without this code, and your account stays as it is."),
+        [(OtpEmailKind.LinkProvider, "ar")] = new(
+            Subject: "رمز ربط طريقة دخول بحسابك في بلسم",
+            Chip: "ربط طريقة دخول",
+            Title: "تأكيد هويتك",
+            Preheader: "رمز التأكيد صالح لمدة {0} دقائق ولا يُستخدم إلا مرة واحدة.",
+            Intro: "طلب شخص يسجّل الدخول إلى بلسم بحساب Google أو Apple ربطه بحسابك على بلسم. إن كنت أنت، فأدخل هذا الرمز في تطبيق بلسم. لا تشارك هذا الرمز مع أي شخص، بما في ذلك فريق بلسم.",
+            Button: string.Empty,
+            LinkNote: string.Empty,
+            IgnoreNote: "لم تطلب ذلك؟ تجاهل هذه الرسالة: لن يُربط شيء دون هذا الرمز، وسيبقى حسابك كما هو."),
     };
 
     private static readonly Dictionary<string, string> ExpiresLine = new()
@@ -174,7 +197,8 @@ public static class OtpEmail
     private const string LinkEnd = "<!--LINK_END-->";
 
     /// <summary>True when the email carries the code alone, with no sign-in link.</summary>
-    public static bool IsCodeOnly(OtpEmailKind kind) => kind is OtpEmailKind.AddEmail or OtpEmailKind.DeletionReauth;
+    public static bool IsCodeOnly(OtpEmailKind kind) =>
+        kind is OtpEmailKind.AddEmail or OtpEmailKind.DeletionReauth or OtpEmailKind.LinkProvider;
 
     // The layout marks the "or" divider and the link button with LINK_START /
     // LINK_END: a code-only email drops that block, every other keeps it.
