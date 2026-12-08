@@ -383,7 +383,10 @@ collection:
       country_code is required (blank returns 400 CountryCodeRequired). Rate limited to 20 requests per
       10 minutes per IP (429 RateLimitExceeded + Retry-After), counted even
       while disabled. A first sign-in whose verified email already signs in to
-      a Balsm account creates nothing and returns 409
+      a Balsm account: when Google manages the address (Gmail, or the address's
+      own Workspace domain) and the account has no other Google, Google is
+      linked to it and signed in (200, linked_existing true, heads-up email);
+      otherwise it creates nothing and returns 409
       {"error":{"code":"AccountLinkRequired","link":{...}}} with reason
       email_match; continue in the Account link folder.
     meta:

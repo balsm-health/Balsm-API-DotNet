@@ -108,7 +108,8 @@ public sealed class SocialLinkHandler(
         }
 
         var targetId = ticket.TargetUserId.Value;
-        var linked = await LinkAsync(ticket, targetId, now, ct).ConfigureAwait(false);
+        var linked = await SocialLinking.AddIdentityAsync(authDb, targetId, SignUpOf(ticket), () => ticket.Consume(now), ct)
+            .ConfigureAwait(false);
         if (linked.IsFailure) return Result.Failure<AuthTokenResult>(linked.Error!);
 
         var result = SocialSignUp.IssueSession(authDb, jwt, targetId, ticket.TargetEmail, cmd.DeviceId, isNewUser: false);
@@ -133,9 +134,7 @@ public sealed class SocialLinkHandler(
         var ticket = await SocialLinkTickets.FindLiveAsync(authDb, otp, cmd.Ticket, ct).ConfigureAwait(false);
         if (ticket is null) return Result.Failure<AuthTokenResult>(AuthErrors.LinkExpired);
 
-        var signUp = new SocialSignUpRequest(
-            ticket.Provider, ticket.ProviderSubject, ticket.ProviderEmail, ticket.ProviderEmailVerified,
-            ticket.CountryCode, ticket.GivenName, ticket.FamilyName, ticket.AppleRefreshTokenCiphertext);
+        var signUp = SignUpOf(ticket);
         if (!await ConsumeAsync(ticket, DateTime.UtcNow, ct).ConfigureAwait(false))
             return Result.Failure<AuthTokenResult>(AuthErrors.LinkExpired);
         if (await SubjectTakenAsync(ticket, ct).ConfigureAwait(false))
@@ -155,33 +154,6 @@ public sealed class SocialLinkHandler(
         }
     }
 
-    /// Adds the ticket's provider identity to <paramref name="targetId"/> and uses
-    /// the ticket, under the account's identity lock so two links cannot both
-    /// pass the one-per-provider check. Not saved on failure.
-    private async Task<Result> LinkAsync(SocialLinkTicket ticket, Guid targetId, DateTime now, CancellationToken ct)
-    {
-        return await authDb.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await authDb.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var identities = await IdentityStore.LockIdentitiesAsync(authDb, targetId, ct).ConfigureAwait(false);
-            if (identities.Any(i => i.Provider == ticket.Provider)) return Result.Failure(AuthErrors.ProviderAlreadyLinked);
-            if (await SubjectTakenAsync(ticket, ct).ConfigureAwait(false)) return Result.Failure(AuthErrors.IdentityInUse);
-
-            var identity = UserIdentity.Create(targetId, ticket.Provider, ticket.ProviderSubject, ticket.ProviderEmail);
-            if (ticket.ProviderEmailVerified && ticket.ProviderEmail is not null) identity.ConfirmEmail(now);
-            if (ticket.Provider == "apple")
-            {
-                identity.MarkAppleConsent(now);
-                if (ticket.AppleRefreshTokenCiphertext is not null) identity.SetAppleRefreshToken(ticket.AppleRefreshTokenCiphertext);
-            }
-            authDb.UserIdentities.Add(identity);
-            ticket.Consume(now);
-            await authDb.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-            return Result.Success();
-        }).ConfigureAwait(false);
-    }
-
     /// Uses the ticket once: false when a parallel request already did.
     private async Task<bool> ConsumeAsync(SocialLinkTicket ticket, DateTime now, CancellationToken ct)
     {
@@ -195,6 +167,10 @@ public sealed class SocialLinkHandler(
         authDb.Entry(ticket).State = EntityState.Detached;
         return used;
     }
+
+    private static SocialSignUpRequest SignUpOf(SocialLinkTicket ticket) => new(
+        ticket.Provider, ticket.ProviderSubject, ticket.ProviderEmail, ticket.ProviderEmailVerified,
+        ticket.CountryCode, ticket.GivenName, ticket.FamilyName, ticket.AppleRefreshTokenCiphertext);
 
     private Task<bool> SubjectTakenAsync(SocialLinkTicket ticket, CancellationToken ct) =>
         authDb.UserIdentities.AnyAsync(i => i.Provider == ticket.Provider && i.ProviderSubject == ticket.ProviderSubject, ct);

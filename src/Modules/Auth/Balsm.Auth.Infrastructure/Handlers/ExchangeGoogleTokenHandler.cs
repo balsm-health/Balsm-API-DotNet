@@ -2,10 +2,12 @@ using Balsm.Auth.Application.Commands;
 using Balsm.SharedKernel.Contracts;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
+using Balsm.Auth.Infrastructure.Services;
 using Balsm.Geofence.Domain;
 using Balsm.Infrastructure.Auth;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Balsm.Auth.Infrastructure.Handlers;
 
@@ -15,7 +17,9 @@ public sealed class ExchangeGoogleTokenHandler(
     GoogleOidcValidator googleOidc,
     IGeofenceService geofence,
     JwtService jwt,
-    OtpService otp) : IRequestHandler<ExchangeGoogleTokenCommand, AuthTokenResult>
+    OtpService otp,
+    ISocialLinkMailer mailer,
+    ILogger<ExchangeGoogleTokenHandler> logger) : IRequestHandler<ExchangeGoogleTokenCommand, AuthTokenResult>
 {
     public async Task<AuthTokenResult> Handle(ExchangeGoogleTokenCommand cmd, CancellationToken ct)
     {
@@ -42,11 +46,21 @@ public sealed class ExchangeGoogleTokenHandler(
                 provider, payload.Subject, email, payload.EmailVerified, cmd.CountryCode,
                 payload.GivenName, payload.FamilyName, null);
 
-            // Google vouches for this address and it already signs in to an
-            // account: hold the sign-in back and let the person choose.
+            // Google vouches for this address and it already signs in to an account.
             if (payload.EmailVerified && email is not null
                 && await SocialLinkTickets.FindEmailIdentityAsync(authDb, email, ct) is { } match)
+            {
+                // Google runs the mailbox (Gmail, or the address's own Workspace):
+                // its word is the mailbox owner's, who can already reset the
+                // password, so the account is linked and the owner told.
+                if (payload.EmailIsGoogleManaged
+                    && await LinkToExistingAsync(match, signUp, cmd.DeviceId, cmd.Language, ct) is { } linked)
+                    return linked;
+
+                // Any other address, or an account that has another Google: the
+                // person chooses, and linking takes a code (SocialLinkHandler).
                 throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, match, ct));
+            }
 
             return await SocialSignUp.CreateAndSignInAsync(authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct);
         }
@@ -58,5 +72,34 @@ public sealed class ExchangeGoogleTokenHandler(
         var result = SocialSignUp.IssueSession(authDb, jwt, identity.UserId, identity.EmailNormalized, cmd.DeviceId, isNewUser: false);
         await authDb.SaveChangesAsync(ct);
         return result;
+    }
+
+    /// Links Google to the account <paramref name="match"/> signs in to and signs in
+    /// to it, then emails the account a heads-up. Null when that account already
+    /// has another Google (or the subject was connected meanwhile): the caller
+    /// offers the choice instead.
+    private async Task<AuthTokenResult?> LinkToExistingAsync(
+        UserIdentity match, SocialSignUpRequest signUp, Guid deviceId, string? language, CancellationToken ct)
+    {
+        AuthTokenResult? session = null;
+        var linked = await SocialLinking.AddIdentityAsync(authDb, match.UserId, signUp,
+            () => session = SocialSignUp.IssueSession(authDb, jwt, match.UserId, match.EmailNormalized, deviceId, isNewUser: false), ct);
+        if (linked.IsFailure)
+        {
+            authDb.ChangeTracker.Clear();
+            return null;
+        }
+
+        logger.LogInformation("Google linked to user {UserId} at sign-in (Google-managed address)", match.UserId);
+        try
+        {
+            await mailer.SendLinkedNoticeAsync(match.EmailNormalized!, signUp.Provider, language, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // The link stands; the notice is a courtesy and must not undo the sign-in.
+            logger.LogWarning("Provider-linked notice for user {UserId} failed: {ExceptionType}", match.UserId, ex.GetType().Name);
+        }
+        return session! with { LinkedExisting = true };
     }
 }

@@ -3,8 +3,16 @@
 A first Apple/Google sign-in may belong to someone who already has a Balsm
 account: the provider vouched for an email that already signs in (by
 `EmailCanonical`), or Apple hid the address (Hide My Email, or none sent), so
-no account can be matched. Instead of silently creating a second account, the
-exchange creates nothing, stores a `social_link_ticket` and answers 409
+no account can be matched. Instead of silently creating a second account:
+
+- **Google manages the address** (verified `@gmail.com`/`@googlemail.com`, or a
+  Workspace account whose `hd` is the address's domain) and the account has no
+  other Google: the exchange links Google to it at once (`SocialLinking`, under
+  the identity lock), signs in (`linked_existing: true`) and emails a heads-up.
+  Google's word on such an address is the mailbox owner's, who can already reset
+  the password from it, so this adds no new way in.
+- **Anything else** (another domain, Apple, or an account that already has a
+  Google): the exchange creates nothing, stores a `social_link_ticket` and answers 409
 `AccountLinkRequired`. The person then links the provider to the existing
 account after a code emailed to that account, or creates a separate account.
 Everything runs in the Auth module (`AuthDbContext`); the Account module is
@@ -33,7 +41,8 @@ C4Dynamic
   System_Ext(mail, "Mailbox", "the existing account's email sign-in address")
 
   Rel(app, ctl, "1. POST /auth/google | /auth/apple (unknown sub)")
-  Rel(exchange, db, "2. Verified email matches an email identity, or Apple hid it → insert ticket (token hash, Apple refresh token, name)")
+  Rel(exchange, db, "2a. Google-managed match → insert Google identity on that account, session; heads-up email; 200 linked_existing")
+  Rel(exchange, db, "2b. Other match, or Apple hid it → insert ticket (token hash, Apple refresh token, name)")
   Rel(ctl, app, "3. 409 AccountLinkRequired {ticket, reason, email, account_since, sign_in_methods, provider_already_linked}")
   Rel(app, ctl, "4. POST /auth/social/link/code {ticket, email?}")
   Rel(link, mailer, "5. Code-only email to the account (none when a hidden-email address has no account)")

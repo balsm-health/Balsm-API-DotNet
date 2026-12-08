@@ -303,31 +303,99 @@ public sealed class StableIdentityKeyTests : IDisposable
     }
 
     [Fact]
-    public async Task SocialSignIn_EmailMatchesExistingEmailAccount_HoldsBackAndCreatesNothing()
+    public async Task SocialSignIn_EmailMatchNotManagedByGoogle_HoldsBackAndCreatesNothing()
     {
-        var emailUserId = await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
+        var emailUserId = await SeedEmailIdentityAsync("jane.doe@example.test");
+        await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
 
-        var google = () => GoogleHandler(new GoogleTokenPayload("g-sub-3", "hossameldinmi@gmail.com", true))
+        var google = () => GoogleHandler(new GoogleTokenPayload("g-sub-3", "jane.doe@example.test", true))
             .Handle(GoogleCommand(), CancellationToken.None);
         var apple = () => AppleHandler(new AppleTokenPayload("a-sub-3", "hossam.eldin.mi@gmail.com", true, false, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
-        (await google.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Email.Should().Be("hossameldinmi@gmail.com");
+        (await google.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Email.Should().Be("jane.doe@example.test");
         (await apple.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
-        (await _db.UserIdentities.AsNoTracking().Select(i => i.UserId).Distinct().ToListAsync()).Should().Equal(emailUserId);
+        (await _db.UserIdentities.AsNoTracking().Where(i => i.Provider != UserIdentity.EmailProvider).AnyAsync()).Should().BeFalse();
+        _ = emailUserId;
     }
 
     [Fact]
     public async Task SocialSignIn_EmailMatchThenSeparate_CreatesSeparateAccount()
     {
-        var emailUserId = await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
+        var emailUserId = await SeedEmailIdentityAsync("jane.doe@example.test");
 
-        var google = await Separate(GoogleHandler(new GoogleTokenPayload("g-sub-3", "hossameldinmi@gmail.com", true))
+        var google = await Separate(GoogleHandler(new GoogleTokenPayload("g-sub-3", "jane.doe@example.test", true))
             .Handle(GoogleCommand(), CancellationToken.None));
 
         google.IsNewUser.Should().BeTrue();
         google.UserId.Should().NotBe(emailUserId);
         (await _db.UserIdentities.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_GmailMatch_LinksToExistingAccountAndSignsIn()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
+        var mailer = new CapturingLinkMailer();
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-link-1", "Hossam.Eldin.Mi@gmail.com", true), mailer)
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.UserId.Should().Be(emailUserId);
+        result.IsNewUser.Should().BeFalse();
+        result.LinkedExisting.Should().BeTrue();
+        (await _db.UserIdentities.AsNoTracking().Where(i => i.UserId == emailUserId).Select(i => i.Provider).ToListAsync())
+            .Should().BeEquivalentTo(["email", "google"]);
+        mailer.Notices.Should().ContainSingle().Which.Should().Be(("hossameldinmi@gmail.com", "google"));
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_WorkspaceAddressOfItsDomain_Links()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("jane@clinic.example");
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-link-2", "jane@clinic.example", true, HostedDomain: "clinic.example"))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.UserId.Should().Be(emailUserId);
+        result.LinkedExisting.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_WorkspaceOfAnotherDomain_HoldsBack()
+    {
+        await SeedEmailIdentityAsync("jane@clinic.example");
+
+        var act = () => GoogleHandler(new GoogleTokenPayload("g-link-3", "jane@clinic.example", true, HostedDomain: "other.example"))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<AccountLinkRequiredException>();
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_GmailMatchButAccountHasAnotherGoogle_HoldsBackSayingSo()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("someone@gmail.com");
+        _db.UserIdentities.Add(UserIdentity.Create(emailUserId, "google", "g-old", "someone.else@gmail.com"));
+        await _db.SaveChangesAsync();
+
+        var act = () => GoogleHandler(new GoogleTokenPayload("g-link-4", "someone@gmail.com", true))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.ProviderAlreadyLinked.Should().BeTrue();
+        (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.Provider == "google")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_UnverifiedGmailMatch_CreatesSeparateAccount()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("someone@gmail.com");
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-link-5", "someone@gmail.com", false))
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        result.UserId.Should().NotBe(emailUserId);
+        result.LinkedExisting.Should().BeFalse();
     }
 
     // ── Migration (SQLite set) ────────────────────────────────────────────
@@ -565,9 +633,9 @@ public sealed class StableIdentityKeyTests : IDisposable
     [Fact]
     public async Task GoogleSignUp_MailboxOwnedByAnotherAccount_SkipsEmailAndStillSignsIn()
     {
-        var other = await SeedEmailIdentityAsync("taken@gmail.com");
+        var other = await SeedEmailIdentityAsync("taken@example.test");
 
-        var result = await Separate(GoogleHandler(new GoogleTokenPayload("g-new-4", "Ta.Ken@gmail.com", true))
+        var result = await Separate(GoogleHandler(new GoogleTokenPayload("g-new-4", "Taken@Example.test", true))
             .Handle(GoogleCommand(), CancellationToken.None));
 
         result.IsNewUser.Should().BeTrue();
@@ -639,9 +707,10 @@ public sealed class StableIdentityKeyTests : IDisposable
             NullLogger<DevOtpCodePolicy>.Instance),
         new FakeDeletedAccountRegistry());
 
-    private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload) => new(
+    private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload, CapturingLinkMailer? mailer = null) => new(
         _db, new AccountProvisioner(_accountDb), new FakeGoogleValidator(_config, payload),
-        new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance));
+        new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
+        mailer ?? new CapturingLinkMailer(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
 
     private ExchangeAppleTokenHandler AppleHandler(AppleTokenPayload payload) => new(
         _db, new AccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload),

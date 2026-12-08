@@ -159,6 +159,48 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
     }
 
     [Fact]
+    public async Task PostGoogle_GmailHasAccount_LinksAndSignsInToIt()
+    {
+        var mailer = new CapturingLinkMailer();
+        using var host = Host(mailer);
+        var local = Unique("gm").Replace("-", "");
+        var email = $"{local}@gmail.com";
+        var userId = await SeedAccountAsync(host, email);
+        var sub = Unique("g");
+
+        var response = await GoogleAsync(host, sub, $"{local[..3]}.{local[3..]}@gmail.com");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = await DataAsync(response);
+        data.GetProperty("user_id").GetGuid().Should().Be(userId);
+        data.GetProperty("is_new_user").GetBoolean().Should().BeFalse();
+        data.GetProperty("linked_existing").GetBoolean().Should().BeTrue();
+        (await IdentitiesAsync(host)).Single(i => i.ProviderSubject == sub).UserId.Should().Be(userId);
+        mailer.Notices.Should().ContainSingle().Which.Should().Be((email, "google"));
+        mailer.Codes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PostGoogle_WorkspaceAddressHasAccount_Links()
+    {
+        var mailer = new CapturingLinkMailer();
+        using var host = Host(mailer);
+        var email = $"{Unique("ws")}@clinic.example";
+        var userId = await SeedAccountAsync(host, email);
+
+        var response = await host.CreateClient().PostAsJsonAsync("/auth/google", new
+        {
+            id_token = $"{Unique("g")}|{email}|clinic.example",
+            device_id = Guid.NewGuid(),
+            device_label = "test",
+            country_code = "EG",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DataAsync(response)).GetProperty("user_id").GetGuid().Should().Be(userId);
+    }
+
+    [Fact]
     public async Task CodeThenVerify_LinksGoogleToExistingAccountAndSignsIn()
     {
         var mailer = new CapturingLinkMailer();
@@ -432,7 +474,7 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
         }
     }
 
-    /// <summary>Reads the ID token as <c>sub|email</c>; any address is verified.</summary>
+    /// <summary>Reads the ID token as <c>sub|email|hd</c>; any address is verified.</summary>
     private sealed class PipeGoogleValidator(IConfiguration configuration, ILogger<GoogleOidcValidator> logger)
         : GoogleOidcValidator(configuration, logger)
     {
@@ -440,7 +482,8 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
         {
             var parts = idToken.Split('|');
             var email = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
-            return Task.FromResult<GoogleTokenPayload?>(new GoogleTokenPayload(parts[0], email, email is not null));
+            var hd = parts.Length > 2 && parts[2].Length > 0 ? parts[2] : null;
+            return Task.FromResult<GoogleTokenPayload?>(new GoogleTokenPayload(parts[0], email, email is not null, HostedDomain: hd));
         }
     }
 
