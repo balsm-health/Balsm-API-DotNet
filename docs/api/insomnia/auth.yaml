@@ -545,7 +545,8 @@ collection:
       its session {"data":{"access_token","refresh_token","user_id","is_new_user":false}};
       the account is emailed a heads-up. 401 {"error":{"code":"InvalidCode","attempts_left":2}},
       423 AccountLocked + Retry-After on the third wrong code, 409
-      ProviderAlreadyLinked / IdentityInUse, 410 LinkExpired.
+      IdentityInUse, 410 LinkExpired. A different Google/Apple already on the
+      account is replaced (provider_already_linked in the 409 offer).
     meta:
       id: req_auth_link_verify
       created: 1735689600000

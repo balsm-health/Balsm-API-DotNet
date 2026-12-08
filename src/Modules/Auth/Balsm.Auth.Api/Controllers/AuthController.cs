@@ -501,10 +501,12 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     /// code is 401 <c>InvalidCode</c> with <c>attempts_left</c>; the last wrong one, and
     /// any try while linking to that account is paused (15 minutes), is 423
     /// <c>AccountLocked</c> + <c>Retry-After</c>. Email sign-in keeps working meanwhile.
-    /// 409 <c>ProviderAlreadyLinked</c> when the account has another account of this
-    /// provider; 409 <c>IdentityInUse</c> when the Apple/Google account was meanwhile
-    /// connected elsewhere; 410 <c>LinkExpired</c> for an unknown, used or expired ticket.
-    /// On success the account is emailed a heads-up naming the provider.
+    /// When the account already has a different account of this provider, the code
+    /// proves the account holder and the new one replaces it (an old Apple grant is
+    /// revoked first). 409 <c>IdentityInUse</c> when the Apple/Google account was
+    /// meanwhile connected elsewhere; 410 <c>LinkExpired</c> for an unknown, used or
+    /// expired ticket. On success the account is emailed a heads-up naming the
+    /// provider and the device.
     /// </remarks>
     [HttpPost("social/link/verify")]
     [AllowAnonymous]
@@ -513,7 +515,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [Produces("application/json")]
     [ProducesResponseType<SocialSessionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // InvalidCode + attempts_left
-    [ProducesResponseType(StatusCodes.Status409Conflict)] // ProviderAlreadyLinked, IdentityInUse
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // IdentityInUse
     [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
     [ProducesResponseType(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header

@@ -13,20 +13,25 @@ internal static class SocialLinking
     /// Adds <paramref name="signIn"/>'s identity to <paramref name="targetId"/>, under
     /// the account's identity lock so two links cannot both pass the
     /// one-per-provider check, and saves it with whatever <paramref name="alongside"/>
-    /// changes. Nothing is saved on failure: <c>ProviderAlreadyLinked</c> when the
-    /// account has another account of that provider, <c>IdentityInUse</c> when the
-    /// provider account is already connected elsewhere.
+    /// changes. When the account has another account of that provider it is
+    /// removed in the same transaction if <paramref name="replaceExisting"/>,
+    /// else the call fails with <c>ProviderAlreadyLinked</c>. Nothing is saved on
+    /// failure; <c>IdentityInUse</c> when the provider account is already connected
+    /// elsewhere. The value is true when an identity was replaced.
     /// </summary>
-    public static Task<Result> AddIdentityAsync(
-        AuthDbContext authDb, Guid targetId, SocialSignUpRequest signIn, Action? alongside, CancellationToken ct) =>
+    public static Task<Result<bool>> AddIdentityAsync(
+        AuthDbContext authDb, Guid targetId, SocialSignUpRequest signIn, Action? alongside, CancellationToken ct,
+        bool replaceExisting = false) =>
         authDb.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await authDb.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             var identities = await IdentityStore.LockIdentitiesAsync(authDb, targetId, ct).ConfigureAwait(false);
-            if (identities.Any(i => i.Provider == signIn.Provider)) return Result.Failure(AuthErrors.ProviderAlreadyLinked);
+            var existing = identities.FirstOrDefault(i => i.Provider == signIn.Provider);
+            if (existing is not null && !replaceExisting) return Result.Failure<bool>(AuthErrors.ProviderAlreadyLinked);
             if (await authDb.UserIdentities.AnyAsync(
                     i => i.Provider == signIn.Provider && i.ProviderSubject == signIn.Subject, ct).ConfigureAwait(false))
-                return Result.Failure(AuthErrors.IdentityInUse);
+                return Result.Failure<bool>(AuthErrors.IdentityInUse);
+            if (existing is not null) authDb.UserIdentities.Remove(existing);
 
             var now = DateTime.UtcNow;
             var identity = UserIdentity.Create(targetId, signIn.Provider, signIn.Subject, signIn.Email);
@@ -40,6 +45,6 @@ internal static class SocialLinking
             alongside?.Invoke();
             await authDb.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            return Result.Success();
+            return Result.Success(existing is not null);
         });
 }

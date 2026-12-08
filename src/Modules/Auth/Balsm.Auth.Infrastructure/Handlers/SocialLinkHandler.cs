@@ -25,6 +25,7 @@ public sealed class SocialLinkHandler(
     OtpService otp,
     ISocialLinkMailer mailer,
     JwtService jwt,
+    IAppleGrantRevoker appleGrants,
     ILogger<SocialLinkHandler> logger) :
     IRequestHandler<SendSocialLinkCodeCommand, Result<int>>,
     IRequestHandler<VerifySocialLinkCommand, Result<AuthTokenResult>>,
@@ -108,17 +109,25 @@ public sealed class SocialLinkHandler(
         }
 
         var targetId = ticket.TargetUserId.Value;
-        var linked = await SocialLinking.AddIdentityAsync(authDb, targetId, SignUpOf(ticket), () => ticket.Consume(now), ct)
-            .ConfigureAwait(false);
+
+        // The code proved the account: a different Google/Apple already on it is
+        // replaced. Apple's grant for the old one is revoked first (best effort).
+        if (ticket.Provider == "apple"
+            && await authDb.UserIdentities.AnyAsync(i => i.UserId == targetId && i.Provider == "apple", ct).ConfigureAwait(false))
+            await appleGrants.RevokeForAccountAsync(targetId, ct).ConfigureAwait(false);
+
+        var linked = await SocialLinking.AddIdentityAsync(
+            authDb, targetId, SignUpOf(ticket), () => ticket.Consume(now), ct, replaceExisting: true).ConfigureAwait(false);
         if (linked.IsFailure) return Result.Failure<AuthTokenResult>(linked.Error!);
 
         var result = SocialSignUp.IssueSession(authDb, jwt, targetId, ticket.TargetEmail, cmd.DeviceId, isNewUser: false);
         await authDb.SaveChangesAsync(ct).ConfigureAwait(false);
-        logger.LogInformation("{Provider} linked to user {UserId} at sign-in (ticket {TicketId})", ticket.Provider, targetId, ticket.Id);
+        logger.LogInformation("{Provider} linked to user {UserId} at sign-in (ticket {TicketId}, replaced {Replaced})",
+            ticket.Provider, targetId, ticket.Id, linked.Value);
 
         try
         {
-            await mailer.SendLinkedNoticeAsync(ticket.TargetEmail!, ticket.Provider, ticket.Language, ct).ConfigureAwait(false);
+            await mailer.SendLinkedNoticeAsync(ticket.TargetEmail!, ticket.Provider, ticket.Language, cmd.DeviceLabel, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

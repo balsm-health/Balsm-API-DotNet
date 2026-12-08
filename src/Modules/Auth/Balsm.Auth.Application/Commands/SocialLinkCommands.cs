@@ -28,7 +28,7 @@ public static class AccountLinkReasons
 /// <param name="AccountSince">The month the existing account was created, <c>yyyy-MM</c>.</param>
 /// <param name="SignInMethods">How the existing account signs in today (<c>email</c>, <c>apple</c>, <c>google</c>).</param>
 /// <param name="HasPassword">True when the existing account's email sign-in has a password.</param>
-/// <param name="ProviderAlreadyLinked">True when the existing account already has a different account of this provider, so it cannot be linked.</param>
+/// <param name="ProviderAlreadyLinked">True when the existing account already has a different account of this provider; linking replaces it.</param>
 /// <param name="LinkedProviderEmail">That other provider account's address, masked (<c>la•••8@gmail.com</c>).</param>
 /// <param name="ExpiresInSeconds">Seconds left to choose.</param>
 public sealed record AccountLinkOffer(
@@ -69,9 +69,9 @@ public sealed record SendSocialLinkCodeCommand(string Ticket, string? Email, str
 
 /// <summary>
 /// Redeems the emailed code: connects the Apple/Google account to the existing
-/// account, signs in to it, and emails that account a heads-up. Fails with
-/// <c>LinkExpired</c>, <c>InvalidCode</c> (see <see cref="SocialLinkCodeRejected"/>),
-/// <c>ProviderAlreadyLinked</c> or <c>IdentityInUse</c>; throws
+/// account (replacing a different one of the same provider), signs in to it, and
+/// emails that account a heads-up. Fails with <c>LinkExpired</c> or
+/// <c>IdentityInUse</c>; throws <see cref="SocialLinkCodeRejected"/> for a wrong code and
 /// <see cref="AccountLockedException"/> on the last wrong try and while paused.
 /// </summary>
 public sealed record VerifySocialLinkCommand(string Ticket, string Code, Guid DeviceId, string DeviceLabel)

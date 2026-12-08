@@ -17,7 +17,8 @@ internal static class SocialLinkTestSupport
     public static SocialLinkHandler LinkHandler(
         AuthDbContext db, IUserAccountProvisioner provisioner, IConfiguration config, ISocialLinkMailer? mailer = null) =>
         new(db, provisioner, new OtpService(config, NullLogger<OtpService>.Instance),
-            mailer ?? new CapturingLinkMailer(), new JwtService(config), NullLogger<SocialLinkHandler>.Instance);
+            mailer ?? new CapturingLinkMailer(), new JwtService(config), new RecordingAppleRevoker(),
+            NullLogger<SocialLinkHandler>.Instance);
 
     /// <summary>The sign-in's result, or, when it was held back, the result of
     /// choosing a separate account: what a first sign-in did before linking existed.</summary>
@@ -49,9 +50,21 @@ internal sealed class CapturingLinkMailer : ISocialLinkMailer
         return Task.FromResult(OtpDelivery.Sent);
     }
 
-    public Task SendLinkedNoticeAsync(string email, string provider, string? language, CancellationToken ct)
+    public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, CancellationToken ct)
     {
         Notices.Add((email, provider));
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>Records which accounts had their Apple grant revoked.</summary>
+internal sealed class RecordingAppleRevoker : IAppleGrantRevoker
+{
+    public List<Guid> Revoked { get; } = [];
+
+    public Task<string> RevokeForAccountAsync(Guid userId, CancellationToken ct = default)
+    {
+        Revoked.Add(userId);
+        return Task.FromResult("revoked");
     }
 }

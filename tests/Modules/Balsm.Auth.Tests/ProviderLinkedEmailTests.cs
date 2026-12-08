@@ -20,4 +20,23 @@ public sealed class ProviderLinkedEmailTests
         message.Html.Should().NotContain("{0}");
         message.Html.Should().NotContain("href", "the notice carries no link; undoing happens in the app");
     }
+
+    [Fact]
+    public void Render_NamesTheDeviceEncodedAndSaysNoHealthData()
+    {
+        var message = ProviderLinkedEmail.Render("en", "google", "Pixel <8>");
+
+        message.Html.Should().Contain("with Google on Pixel &lt;8&gt;, so we linked Google");
+        message.Html.Should().Contain("This email never contains health information.");
+        message.Html.Should().Contain("change your Google password");
+    }
+
+    [Fact]
+    public void Render_ArabicWithoutDevice_UsesTheShortIntro()
+    {
+        var message = ProviderLinkedEmail.Render("ar", "apple", "  ");
+
+        message.Html.Should().Contain("سجّل أحدهم الدخول إلى حسابك في بلسم باستخدام Apple، فربطنا Apple بحسابك.");
+        message.Html.Should().Contain("لا تحتوي هذه الرسالة على أي بيانات صحية.");
+    }
 }

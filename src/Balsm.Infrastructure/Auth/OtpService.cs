@@ -120,7 +120,8 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     /// sign-in (<see cref="ProviderLinkedEmail"/>). Without a Resend key the
     /// email is not sent (logged without the address).
     /// </summary>
-    public async Task SendProviderLinkedAsync(string email, string provider, string? language, CancellationToken ct)
+    public async Task SendProviderLinkedAsync(
+        string email, string provider, string? language, string? deviceLabel, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
@@ -128,7 +129,7 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
             return;
         }
 
-        var message = ProviderLinkedEmail.Render(language, provider);
+        var message = ProviderLinkedEmail.Render(language, provider, deviceLabel);
         await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
     }
 

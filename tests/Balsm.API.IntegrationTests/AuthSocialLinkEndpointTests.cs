@@ -345,13 +345,15 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
     }
 
     [Fact]
-    public async Task AccountWithAnotherGoogle_OfferSaysSoAndVerifyIs409()
+    public async Task AccountWithAnotherGoogle_OfferSaysSoAndVerifyReplacesIt()
     {
         var mailer = new CapturingLinkMailer();
         using var host = Host(mailer);
         var email = $"{Unique("two")}@example.test";
-        await SeedAccountAsync(host, email, UserIdentity.Create(Guid.Empty, "google", Unique("g-old"), "layla.h58@gmail.com"));
-        var offer = await LinkOfferAsync(await GoogleAsync(host, Unique("g"), email));
+        var oldSub = Unique("g-old");
+        var userId = await SeedAccountAsync(host, email, UserIdentity.Create(Guid.Empty, "google", oldSub, "layla.h58@gmail.com"));
+        var newSub = Unique("g");
+        var offer = await LinkOfferAsync(await GoogleAsync(host, newSub, email));
 
         offer.GetProperty("provider_already_linked").GetBoolean().Should().BeTrue();
         offer.GetProperty("linked_provider_email").GetString().Should().Be("la•••8@gmail.com");
@@ -361,9 +363,14 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
         await CodeAsync(host, ticket);
         var verify = await VerifyAsync(host, ticket, mailer.Codes[0].Code);
 
-        verify.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        using var json = JsonDocument.Parse(await verify.Content.ReadAsStringAsync());
-        json.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be("ProviderAlreadyLinked");
+        verify.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DataAsync(verify)).GetProperty("user_id").GetGuid().Should().Be(userId);
+        var google = (await IdentitiesAsync(host)).Where(i => i.UserId == userId && i.Provider == "google").ToList();
+        google.Should().ContainSingle().Which.ProviderSubject.Should().Be(newSub);
+        var oldGoogle = await GoogleAsync(host, oldSub, "layla.h58@gmail.com");
+        oldGoogle.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DataAsync(oldGoogle)).GetProperty("user_id").GetGuid().Should().NotBe(userId,
+            "the replaced Google no longer signs in to this account");
     }
 
     [Fact]
@@ -467,7 +474,7 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
             return Task.FromResult(OtpDelivery.Sent);
         }
 
-        public Task SendLinkedNoticeAsync(string email, string provider, string? language, CancellationToken ct)
+        public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, CancellationToken ct)
         {
             lock (Notices) Notices.Add((email, provider));
             return Task.CompletedTask;
