@@ -53,7 +53,8 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     public string HashToken(string token) => ComputeHash(token);
 
     public async Task<OtpDelivery> SendAsync(
-        string email, string code, string linkUrl, string language, OtpEmailKind kind, CancellationToken ct)
+        string email, string code, string linkUrl, string language, OtpEmailKind kind, CancellationToken ct,
+        string? provider = null)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
@@ -85,13 +86,13 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         if (File.Exists(layoutPath))
         {
             var layout = await File.ReadAllTextAsync(layoutPath, ct);
-            message = OtpEmail.Render(layout, kind, lang, code, linkUrl, ExpiryMinutes, DateTime.UtcNow.Year);
+            message = OtpEmail.Render(layout, kind, lang, code, linkUrl, ExpiryMinutes, DateTime.UtcNow.Year, provider);
             if (File.Exists(logoPath)) logo = await File.ReadAllBytesAsync(logoPath, ct);
         }
         else
         {
             logger.LogError("OTP email layout missing for {Language}; sending the plain fallback", lang);
-            message = OtpEmail.RenderPlain(kind, lang, code, linkUrl, ExpiryMinutes);
+            message = OtpEmail.RenderPlain(kind, lang, code, linkUrl, ExpiryMinutes, provider);
         }
 
         return await SendViaResendAsync(email, message.Subject, message.Html, logo, ct);
@@ -117,11 +118,12 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
 
     /// <summary>
     /// Tells an account that an Apple or Google account was linked to it at
-    /// sign-in (<see cref="ProviderLinkedEmail"/>). Without a Resend key the
-    /// email is not sent (logged without the address).
+    /// sign-in, or replaced a different one (<see cref="ProviderLinkedEmail"/>,
+    /// layout <c>Templates/account-notice/{lang}.html</c>). Without a Resend key
+    /// the email is not sent (logged without the address).
     /// </summary>
     public async Task SendProviderLinkedAsync(
-        string email, string provider, string? language, string? deviceLabel, CancellationToken ct)
+        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
@@ -129,8 +131,23 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
             return;
         }
 
-        var message = ProviderLinkedEmail.Render(language, provider, deviceLabel);
-        await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
+        var lang = OtpEmail.LanguageFor(language ?? "en");
+        var layoutPath = Path.Combine(AppContext.BaseDirectory, "Templates", "account-notice", $"{lang}.html");
+        var logoPath = Path.Combine(AppContext.BaseDirectory, "Templates", "auth-otp", "logo.png");
+        string? layout = null;
+        byte[]? logo = null;
+        if (File.Exists(layoutPath))
+        {
+            layout = await File.ReadAllTextAsync(layoutPath, ct).ConfigureAwait(false);
+            if (File.Exists(logoPath)) logo = await File.ReadAllBytesAsync(logoPath, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            logger.LogError("Account-notice email layout missing for {Language}; sending the plain fallback", lang);
+        }
+
+        var message = ProviderLinkedEmail.Render(layout, lang, provider, deviceLabel, DateTime.UtcNow, replaced);
+        await SendViaResendAsync(email, message.Subject, message.Html, logo, ct).ConfigureAwait(false);
     }
 
     private async Task<OtpDelivery> SendViaResendAsync(string to, string subject, string html, byte[]? logo, CancellationToken ct)

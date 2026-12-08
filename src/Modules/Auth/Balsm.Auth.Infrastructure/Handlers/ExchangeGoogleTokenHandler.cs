@@ -93,7 +93,7 @@ public sealed class ExchangeGoogleTokenHandler(
         logger.LogInformation("Google linked to user {UserId} at sign-in (Google-managed address)", match.UserId);
         try
         {
-            await mailer.SendLinkedNoticeAsync(match.EmailNormalized!, signUp.Provider, language, deviceLabel, ct);
+            await mailer.SendLinkedNoticeAsync(match.EmailNormalized!, signUp.Provider, language, deviceLabel, replaced: false, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

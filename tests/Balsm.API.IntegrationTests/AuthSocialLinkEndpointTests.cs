@@ -468,13 +468,13 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
         public List<(string Email, string Code)> Codes { get; } = [];
         public List<(string Email, string Provider)> Notices { get; } = [];
 
-        public Task<OtpDelivery> SendCodeAsync(string email, string code, string? language, CancellationToken ct)
+        public Task<OtpDelivery> SendCodeAsync(string email, string code, string provider, string? language, CancellationToken ct)
         {
             lock (Codes) Codes.Add((email, code));
             return Task.FromResult(OtpDelivery.Sent);
         }
 
-        public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, CancellationToken ct)
+        public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct)
         {
             lock (Notices) Notices.Add((email, provider));
             return Task.CompletedTask;

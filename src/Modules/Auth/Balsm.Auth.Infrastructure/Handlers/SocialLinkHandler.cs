@@ -74,7 +74,7 @@ public sealed class SocialLinkHandler(
 
         if (code is not null)
         {
-            var delivery = await mailer.SendCodeAsync(ticket.TargetEmail!, code, cmd.Language, ct).ConfigureAwait(false);
+            var delivery = await mailer.SendCodeAsync(ticket.TargetEmail!, code, ticket.Provider, cmd.Language, ct).ConfigureAwait(false);
             if (delivery != OtpDelivery.Sent)
                 logger.LogWarning("Account-link code for ticket {TicketId} not delivered: {Delivery}", ticket.Id, delivery);
         }
@@ -127,7 +127,7 @@ public sealed class SocialLinkHandler(
 
         try
         {
-            await mailer.SendLinkedNoticeAsync(ticket.TargetEmail!, ticket.Provider, ticket.Language, cmd.DeviceLabel, ct).ConfigureAwait(false);
+            await mailer.SendLinkedNoticeAsync(ticket.TargetEmail!, ticket.Provider, ticket.Language, cmd.DeviceLabel, linked.Value, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

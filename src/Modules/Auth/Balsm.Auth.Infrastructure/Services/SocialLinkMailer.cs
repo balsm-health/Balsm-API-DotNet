@@ -6,11 +6,13 @@ namespace Balsm.Auth.Infrastructure.Services;
 /// A seam so tests can read the code.</summary>
 public interface ISocialLinkMailer
 {
-    /// <summary>Sends the 6-digit code that proves the account holder.</summary>
-    Task<OtpDelivery> SendCodeAsync(string email, string code, string? language, CancellationToken ct);
+    /// <summary>Sends the 6-digit code that proves the account holder, naming <paramref name="provider"/>.</summary>
+    Task<OtpDelivery> SendCodeAsync(string email, string code, string provider, string? language, CancellationToken ct);
 
-    /// <summary>Tells the account that <paramref name="provider"/> was linked to it, from <paramref name="deviceLabel"/>.</summary>
-    Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, CancellationToken ct);
+    /// <summary>Tells the account that <paramref name="provider"/> was linked to it from <paramref name="deviceLabel"/>,
+    /// or, when <paramref name="replaced"/>, that it replaced a different one.</summary>
+    Task SendLinkedNoticeAsync(
+        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct);
 }
 
 /// <summary>
@@ -20,9 +22,10 @@ public interface ISocialLinkMailer
 /// </summary>
 public sealed class SocialLinkMailer(OtpService otpService) : ISocialLinkMailer
 {
-    public Task<OtpDelivery> SendCodeAsync(string email, string code, string? language, CancellationToken ct) =>
-        otpService.SendAsync(email, code, string.Empty, language ?? "en", OtpEmailKind.LinkProvider, ct);
+    public Task<OtpDelivery> SendCodeAsync(string email, string code, string provider, string? language, CancellationToken ct) =>
+        otpService.SendAsync(email, code, string.Empty, language ?? "en", OtpEmailKind.LinkProvider, ct, provider);
 
-    public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, CancellationToken ct) =>
-        otpService.SendProviderLinkedAsync(email, provider, language, deviceLabel, ct);
+    public Task SendLinkedNoticeAsync(
+        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct) =>
+        otpService.SendProviderLinkedAsync(email, provider, language, deviceLabel, replaced, ct);
 }

@@ -1,68 +1,122 @@
+using System.Globalization;
+using System.Net;
+
 namespace Balsm.Infrastructure.Auth;
 
 /// <summary>
-/// The heads-up sent to an account when an Apple or Google account was linked
-/// to it at sign-in, in English or Arabic (right-to-left): what was linked, that
-/// email sign-in still works, and how to undo it if it was not them. No link and
-/// no code: undoing happens in the app, signed in.
+/// The security notice sent to an account when an Apple or Google account was
+/// linked to it at sign-in, or replaced a different one: what changed, from which
+/// device and when, and how to undo it. Built from the branded layout in
+/// <c>Templates/account-notice/{ar,en}.html</c> (the design system's
+/// "account linked" email), in English or Arabic (right-to-left). No link and
+/// no code: undoing happens in the app, signed in. Never any health data.
 /// </summary>
 public static class ProviderLinkedEmail
 {
-    private sealed record Words(
-        string Subject, string Title, string Intro, string IntroOnDevice, string StillWorks, string NotYouTitle, string NotYouBody,
-        string NoHealthData);
+    private const string DeviceStart = "<!--DEVICE_START-->";
+    private const string DeviceEnd = "<!--DEVICE_END-->";
+    private const int MaxDeviceLength = 60;
 
+    private sealed record Words(
+        string LinkedTitle, string LinkedPreheader, string LinkedIntro,
+        string ChangedTitle, string ChangedPreheader, string ChangedIntro,
+        string Chip, string NotYouTitle, string NotYouBefore, string NotYouPath, string NotYouAfter, string NoHealth,
+        string AmPm, string Utc);
+
+    // {0} is the provider's name. NotYou* is one sentence with the menu path in bold.
     private static readonly Dictionary<string, Words> Copy = new()
     {
         ["en"] = new(
-            Subject: "{0} was linked to your Balsm account",
-            Title: "{0} is now linked",
-            Intro: "Someone signed in to your Balsm account with {0}, so we linked {0} to your account.",
-            IntroOnDevice: "Someone signed in to your Balsm account with {0} on {1}, so we linked {0} to your account.",
-            StillWorks: "You can now sign in with {0} or with your email.",
-            NotYouTitle: "Wasn't you?",
-            NotYouBody: "Unlink {0} in Profile › Account details › Connected accounts, and change your {0} password.",
-            NoHealthData: "This email never contains health information."),
+            LinkedTitle: "{0} was linked to your account",
+            LinkedPreheader: "You can now sign in to Balsm with {0} or with your email.",
+            LinkedIntro: "{0} sign-in is now linked to your Balsm.health account. You can now sign in with {0} or with your email.",
+            ChangedTitle: "Your {0} sign-in changed",
+            ChangedPreheader: "A different {0} account now signs in to your Balsm account.",
+            ChangedIntro: "A different {0} account is now linked to your Balsm.health account and replaces the one you had before. You can sign in with the new {0} account or with your email. The previous one no longer works.",
+            Chip: "SECURITY",
+            NotYouTitle: "Wasn’t you?",
+            NotYouBefore: "Unlink it in ",
+            NotYouPath: "Profile › Account details › Connected accounts",
+            NotYouAfter: ", then change your {0} password.",
+            NoHealth: "This email never contains health information.",
+            AmPm: "AM|PM",
+            Utc: "UTC"),
         ["ar"] = new(
-            Subject: "تم ربط {0} بحسابك في بلسم",
-            Title: "تم ربط {0}",
-            Intro: "سجّل أحدهم الدخول إلى حسابك في بلسم باستخدام {0}، فربطنا {0} بحسابك.",
-            IntroOnDevice: "سجّل أحدهم الدخول إلى حسابك في بلسم باستخدام {0} على {1}، فربطنا {0} بحسابك.",
-            StillWorks: "يمكنك الآن الدخول بـ {0} أو ببريدك.",
-            NotYouTitle: "ليس أنت؟",
-            NotYouBody: "ألغِ ربط {0} من الملف الشخصي › بيانات الحساب › الحسابات المرتبطة، وغيّر كلمة مرور {0}.",
-            NoHealthData: "لا تحتوي هذه الرسالة على أي بيانات صحية."),
+            LinkedTitle: "تم ربط {0} بحسابك",
+            LinkedPreheader: "يمكنك الآن تسجيل الدخول إلى بلسم عبر {0} أو ببريدك الإلكتروني.",
+            LinkedIntro: "أصبح تسجيل الدخول عبر {0} مرتبطًا بحسابك على بلسم. يمكنك الآن تسجيل الدخول عبر {0} أو ببريدك الإلكتروني.",
+            ChangedTitle: "تغيّر حساب {0} لتسجيل الدخول",
+            ChangedPreheader: "أصبح حساب {0} مختلف يسجّل الدخول إلى حسابك على بلسم.",
+            ChangedIntro: "أصبح حساب {0} مختلف مرتبطًا بحسابك على بلسم بدلًا من الحساب السابق. يمكنك تسجيل الدخول بحساب {0} الجديد أو ببريدك الإلكتروني، ولم يعد الحساب السابق يعمل.",
+            Chip: "تنبيه أمني",
+            NotYouTitle: "لست أنت؟",
+            NotYouBefore: "ألغِ الربط من ",
+            NotYouPath: "الملف الشخصي › تفاصيل الحساب › الحسابات المرتبطة",
+            NotYouAfter: "، ثم غيّر كلمة مرور {0}.",
+            NoHealth: "لا تحتوي هذه الرسالة أبدًا على أي معلومات صحية.",
+            AmPm: "ص|م",
+            Utc: "بتوقيت UTC"),
     };
 
+    /// <param name="layout">The language's layout file, or null to send a plain fallback.</param>
     /// <param name="language"><c>ar</c> for Arabic; anything else is English.</param>
     /// <param name="provider"><c>google</c> or <c>apple</c>.</param>
-    /// <param name="deviceLabel">The signing-in device as the app names it (e.g. "Pixel 8"), if known.</param>
-    public static OtpEmailMessage Render(string? language, string provider, string? deviceLabel = null)
+    /// <param name="deviceLabel">The signing-in device as the app names it (e.g. "Pixel 8"); its row is left out when blank.</param>
+    /// <param name="at">When it was linked (UTC); shown in UTC, since the server does not know the reader's time zone.</param>
+    /// <param name="replaced">True when it replaced a different account of the same provider.</param>
+    public static OtpEmailMessage Render(
+        string? layout, string? language, string provider, string? deviceLabel, DateTime at, bool replaced)
     {
-        var lang = language == "ar" ? "ar" : "en";
-        var dir = lang == "ar" ? "rtl" : "ltr";
-        var align = lang == "ar" ? "right" : "left";
-        var name = provider == "apple" ? "Apple" : "Google";
+        var lang = language?.StartsWith("ar", StringComparison.OrdinalIgnoreCase) == true ? "ar" : "en";
         var w = Copy[lang];
-        var device = string.IsNullOrWhiteSpace(deviceLabel)
-            ? null
-            : System.Net.WebUtility.HtmlEncode(deviceLabel.Trim()[..Math.Min(deviceLabel.Trim().Length, 60)]);
-        string F(string s) => string.Format(System.Globalization.CultureInfo.InvariantCulture, s, name, device);
-        var intro = device is null ? F(w.Intro) : $"{F(w.IntroOnDevice)}";
+        var name = OtpEmail.ProviderName(provider);
+        string Text(string s) => WebUtility.HtmlEncode(string.Format(CultureInfo.InvariantCulture, s, name));
+        var title = Text(replaced ? w.ChangedTitle : w.LinkedTitle);
+        var intro = Text(replaced ? w.ChangedIntro : w.LinkedIntro);
+        var notYou = $"{Text(w.NotYouBefore)}<b class=\"dm-t1 nw\" style=\"color:#2B2B25;font-weight:600;\">{Text(w.NotYouPath)}</b>{Text(w.NotYouAfter)}";
+        var device = string.IsNullOrWhiteSpace(deviceLabel) ? null : deviceLabel.Trim();
+        if (device is { Length: > MaxDeviceLength }) device = device[..MaxDeviceLength];
 
-        var html = $"""
-            <!doctype html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8"></head>
-            <body style="margin:0;padding:24px;background:#f5f7fa">
-            <div lang="{lang}" dir="{dir}" style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#14202b;text-align:{align}">
-            <h1 style="font-size:20px;margin:0 0 12px">{F(w.Title)}</h1>
-            <p>{intro}</p>
-            <p>{F(w.StillWorks)}</p>
-            <hr style="border:0;border-top:1px solid #e3e8ee;margin:24px 0">
-            <h2 style="font-size:16px;margin:0 0 8px">{w.NotYouTitle}</h2>
-            <p style="font-size:14px">{F(w.NotYouBody)}</p>
-            <p style="font-size:12px;color:#4a5865">{w.NoHealthData}</p>
-            </div></body></html>
-            """;
-        return new OtpEmailMessage(F(w.Subject), html);
+        if (layout is null)
+        {
+            var plain = $"<p><b>{title}</b></p><p>{intro}</p>"
+                + (device is null ? "" : $"<p>{WebUtility.HtmlEncode(device)}</p>")
+                + $"<p>{Time(at, lang, w)}</p><p><b>{Text(w.NotYouTitle)}</b> {notYou}</p><p>{Text(w.NoHealth)}</p>";
+            return new OtpEmailMessage(WebUtility.HtmlDecode(title), plain);
+        }
+
+        var html = device is null ? DropDeviceRow(layout) : layout;
+        html = html
+            .Replace("{{TITLE}}", title)
+            .Replace("{{PREHEADER}}", Text(replaced ? w.ChangedPreheader : w.LinkedPreheader))
+            .Replace("{{CHIP}}", Text(w.Chip))
+            .Replace("{{INTRO}}", intro)
+            .Replace("{{METHOD}}", WebUtility.HtmlEncode(name))
+            .Replace("{{TIME}}", Time(at, lang, w))
+            .Replace("{{NOT_YOU_TITLE}}", Text(w.NotYouTitle))
+            .Replace("{{NOT_YOU_BODY}}", notYou)
+            .Replace("{{NO_HEALTH}}", Text(w.NoHealth))
+            .Replace("{{YEAR}}", OtpEmail.Digits(at.Year, lang))
+            // Last: the one value the person typed, so nothing in it reads as a placeholder.
+            .Replace("{{DEVICE}}", WebUtility.HtmlEncode(device ?? string.Empty));
+        return new OtpEmailMessage(WebUtility.HtmlDecode(title), html);
+    }
+
+    // "08/12/2026 · 11:25 PM UTC"; in Arabic with Arabic-Indic digits and ص/م.
+    private static string Time(DateTime at, string lang, Words w)
+    {
+        var utc = at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : at;
+        var hour12 = utc.Hour % 12 == 0 ? 12 : utc.Hour % 12;
+        var ampm = w.AmPm.Split('|')[utc.Hour < 12 ? 0 : 1];
+        string D(int v, int width) => OtpEmail.Digits(v, lang).PadLeft(width, lang == "ar" ? '٠' : '0');
+        return WebUtility.HtmlEncode(
+            $"{D(utc.Day, 2)}/{D(utc.Month, 2)}/{D(utc.Year, 4)} · {D(hour12, 1)}:{D(utc.Minute, 2)} {ampm} {w.Utc}");
+    }
+
+    private static string DropDeviceRow(string layout)
+    {
+        var start = layout.IndexOf(DeviceStart, StringComparison.Ordinal);
+        var end = layout.IndexOf(DeviceEnd, StringComparison.Ordinal);
+        return start < 0 || end < start ? layout : layout[..start] + layout[(end + DeviceEnd.Length)..];
     }
 }

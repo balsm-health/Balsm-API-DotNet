@@ -167,24 +167,25 @@ public static class OtpEmail
             Button: string.Empty,
             LinkNote: string.Empty,
             IgnoreNote: "لم تطلب حذف حسابك؟ تجاهل هذه الرسالة وسيبقى حسابك كما هو — لن يُحذف شيء دون هذا الرمز."),
+        // {1} is the provider's name (Google, Apple).
         [(OtpEmailKind.LinkProvider, "en")] = new(
-            Subject: "Your code to link a sign-in to your Balsm account",
-            Chip: "LINK SIGN-IN",
-            Title: "Confirm it's you",
-            Preheader: "Your confirmation code expires in {0} minutes and can only be used once.",
-            Intro: "Someone signing in to Balsm with Google or Apple asked to link it to your Balsm.health account. If that was you, enter this code in the Balsm app. Don't share it with anyone — not even Balsm staff.",
+            Subject: "Your code to link {1}",
+            Chip: "LINK ACCOUNT",
+            Title: "Your code to link {1}",
+            Preheader: "Enter this code to link {1} to your Balsm account. It expires in {0} minutes.",
+            Intro: "Someone signing in with {1} asked to link it to your Balsm.health account. Enter this code to confirm it’s you. Don’t share it with anyone, not even Balsm staff.",
             Button: string.Empty,
             LinkNote: string.Empty,
-            IgnoreNote: "Didn't ask for this? Ignore this email: nothing is linked without this code, and your account stays as it is."),
+            IgnoreNote: "Didn’t ask for this? Ignore this email. Nothing is linked without this code."),
         [(OtpEmailKind.LinkProvider, "ar")] = new(
-            Subject: "رمز ربط طريقة دخول بحسابك في بلسم",
-            Chip: "ربط طريقة دخول",
-            Title: "تأكيد هويتك",
-            Preheader: "رمز التأكيد صالح لمدة {0} دقائق ولا يُستخدم إلا مرة واحدة.",
-            Intro: "طلب شخص يسجّل الدخول إلى بلسم بحساب Google أو Apple ربطه بحسابك على بلسم. إن كنت أنت، فأدخل هذا الرمز في تطبيق بلسم. لا تشارك هذا الرمز مع أي شخص، بما في ذلك فريق بلسم.",
+            Subject: "رمز ربط {1} بحسابك",
+            Chip: "ربط حساب",
+            Title: "رمز ربط {1} بحسابك",
+            Preheader: "أدخل هذا الرمز لربط {1} بحسابك على بلسم. صالح لمدة {0} دقائق.",
+            Intro: "طلب شخص يسجّل الدخول عبر {1} ربطه بحسابك على بلسم. أدخل هذا الرمز لتأكيد أنك أنت. لا تشارك الرمز مع أي شخص، بما في ذلك فريق بلسم.",
             Button: string.Empty,
             LinkNote: string.Empty,
-            IgnoreNote: "لم تطلب ذلك؟ تجاهل هذه الرسالة: لن يُربط شيء دون هذا الرمز، وسيبقى حسابك كما هو."),
+            IgnoreNote: "لم تطلب هذا؟ تجاهل هذه الرسالة. لن يُربط أي حساب دون هذا الرمز."),
     };
 
     private static readonly Dictionary<string, string> ExpiresLine = new()
@@ -220,14 +221,17 @@ public static class OtpEmail
         tag is not null && tag.TrimStart().StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ar" : "en";
 
     /// <summary>Fills <paramref name="layout"/> — the language's template file — for one email.</summary>
+    /// <param name="provider"><c>google</c> or <c>apple</c> for <see cref="OtpEmailKind.LinkProvider"/>; fills its <c>{1}</c>.</param>
     public static OtpEmailMessage Render(
-        string layout, OtpEmailKind kind, string language, string code, string linkUrl, int expiryMinutes, int year)
+        string layout, OtpEmailKind kind, string language, string code, string linkUrl, int expiryMinutes, int year,
+        string? provider = null)
     {
         var lang = LanguageFor(language);
         var words = Copy[(kind, lang)];
         var tone = ToneFor(kind);
         var minutes = Digits(expiryMinutes, lang);
-        string Text(string s) => WebUtility.HtmlEncode(s.Replace("{0}", minutes));
+        var name = ProviderName(provider);
+        string Text(string s) => WebUtility.HtmlEncode(s.Replace("{0}", minutes).Replace("{1}", name));
 
         var html = ShapeLinkBlock(layout, IsCodeOnly(kind))
             .Replace("{{TITLE}}", Text(words.Title))
@@ -246,21 +250,26 @@ public static class OtpEmail
             .Replace("{{OTP}}", WebUtility.HtmlEncode(Spaced(code)))
             .Replace("{{LINK_URL}}", WebUtility.HtmlEncode(linkUrl));
 
-        return new OtpEmailMessage(words.Subject, html);
+        return new OtpEmailMessage(words.Subject.Replace("{1}", name), html);
     }
 
+    /// <summary>The provider's name as written in emails.</summary>
+    public static string ProviderName(string? provider) => provider == "apple" ? "Apple" : "Google";
+
     /// <summary>What goes out when the layout file is missing: the code and the link, unstyled.</summary>
-    public static OtpEmailMessage RenderPlain(OtpEmailKind kind, string language, string code, string linkUrl, int expiryMinutes)
+    public static OtpEmailMessage RenderPlain(
+        OtpEmailKind kind, string language, string code, string linkUrl, int expiryMinutes, string? provider = null)
     {
         var lang = LanguageFor(language);
         var words = Copy[(kind, lang)];
+        var name = ProviderName(provider);
         var minutes = Digits(expiryMinutes, lang);
         var expires = string.Format(CultureInfo.InvariantCulture, ExpiresLine[lang], minutes);
-        var html = $"<p>{WebUtility.HtmlEncode(words.Title)}: <strong>{WebUtility.HtmlEncode(Spaced(code))}</strong></p>"
+        var html = $"<p>{WebUtility.HtmlEncode(words.Title.Replace("{1}", name))}: <strong>{WebUtility.HtmlEncode(Spaced(code))}</strong></p>"
                  + $"<p>{WebUtility.HtmlEncode(expires)}</p>";
         if (!IsCodeOnly(kind))
             html += $"<p><a href=\"{WebUtility.HtmlEncode(linkUrl)}\">{WebUtility.HtmlEncode(words.Button)}</a></p>";
-        return new OtpEmailMessage(words.Subject, html);
+        return new OtpEmailMessage(words.Subject.Replace("{1}", name), html);
     }
 
     // "482913" reads as "482 913". The code itself stays in Latin digits in
@@ -269,7 +278,7 @@ public static class OtpEmail
         code.Length == 6 ? $"{code[..3]} {code[3..]}" : code;
 
     // Body text follows the language: Arabic-Indic digits in Arabic.
-    private static string Digits(int value, string lang)
+    internal static string Digits(int value, string lang)
     {
         var s = value.ToString(CultureInfo.InvariantCulture);
         return lang == "ar" ? string.Concat(s.Select(c => char.IsAsciiDigit(c) ? (char)('٠' + (c - '0')) : c)) : s;
