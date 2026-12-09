@@ -90,6 +90,9 @@ public sealed class ExchangeGoogleTokenHandler(
             return null;
         }
 
+        // An account with no name yet takes Google's; a name already set is never replaced.
+        await accountProvisioner.SeedNameAsync(match.UserId, signUp.GivenName, signUp.FamilyName, ct);
+
         logger.LogInformation("Google linked to user {UserId} at sign-in (Google-managed address)", match.UserId);
         try
         {

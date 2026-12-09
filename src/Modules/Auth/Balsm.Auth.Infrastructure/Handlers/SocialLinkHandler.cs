@@ -109,6 +109,7 @@ public sealed class SocialLinkHandler(
         }
 
         var targetId = ticket.TargetUserId.Value;
+        var (givenName, familyName) = (ticket.GivenName, ticket.FamilyName);
 
         // The code proved the account: a different Google/Apple already on it is
         // replaced. Apple's grant for the old one is revoked first (best effort).
@@ -119,6 +120,9 @@ public sealed class SocialLinkHandler(
         var linked = await SocialLinking.AddIdentityAsync(
             authDb, targetId, SignUpOf(ticket), () => ticket.Consume(now), ct, replaceExisting: true).ConfigureAwait(false);
         if (linked.IsFailure) return Result.Failure<AuthTokenResult>(linked.Error!);
+
+        // An account with no name yet takes the provider's; a name already set is never replaced.
+        await accountProvisioner.SeedNameAsync(targetId, givenName, familyName, ct).ConfigureAwait(false);
 
         var result = SocialSignUp.IssueSession(authDb, jwt, targetId, ticket.TargetEmail, cmd.DeviceId, isNewUser: false);
         await authDb.SaveChangesAsync(ct).ConfigureAwait(false);

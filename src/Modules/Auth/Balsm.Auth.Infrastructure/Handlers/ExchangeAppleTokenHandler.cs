@@ -92,6 +92,12 @@ public sealed class ExchangeAppleTokenHandler(
         if (email is null && await ExchangedEmailAsync(exchangedIdToken, payload.Subject, ct) is { } exchanged)
             (email, verified, isPrivate) = (exchanged.Email, exchanged.Verified, exchanged.IsPrivate);
 
+        // Which kind of address Apple shared decides the path; logged as flags only, never the address.
+        logger.LogInformation(
+            "Apple first sign-in: email {HasEmail}, private {IsPrivate}, relay {IsRelay}, verified {Verified}, from code exchange {FromExchange}",
+            email is not null, isPrivate, email?.EndsWith("@privaterelay.appleid.com", StringComparison.OrdinalIgnoreCase) == true,
+            verified, payload.Email is null && email is not null);
+
         // Apple verifies every address it shares, private-relay ones included.
         var signUp = new SocialSignUpRequest(
             Provider, payload.Subject, email, verified || email is not null, cmd.CountryCode,
