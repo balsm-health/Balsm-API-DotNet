@@ -62,10 +62,13 @@ public static class ProviderLinkedEmail
     /// <param name="language"><c>ar</c> for Arabic; anything else is English.</param>
     /// <param name="provider"><c>google</c> or <c>apple</c>.</param>
     /// <param name="deviceLabel">The signing-in device as the app names it (e.g. "Pixel 8"); its row is left out when blank.</param>
-    /// <param name="at">When it was linked (UTC); shown in UTC, since the server does not know the reader's time zone.</param>
+    /// <param name="at">When it was linked (UTC).</param>
+    /// <param name="timeZone">The reader's IANA time zone as their device reported it; the time is shown in it,
+    /// or in UTC (and labelled so) when it is missing or unknown.</param>
     /// <param name="replaced">True when it replaced a different account of the same provider.</param>
     public static OtpEmailMessage Render(
-        string? layout, string? language, string provider, string? deviceLabel, DateTime at, bool replaced)
+        string? layout, string? language, string provider, string? deviceLabel, DateTime at, bool replaced,
+        string? timeZone = null)
     {
         var lang = language?.StartsWith("ar", StringComparison.OrdinalIgnoreCase) == true ? "ar" : "en";
         var w = Copy[lang];
@@ -81,7 +84,7 @@ public static class ProviderLinkedEmail
         {
             var plain = $"<p><b>{title}</b></p><p>{intro}</p>"
                 + (device is null ? "" : $"<p>{WebUtility.HtmlEncode(device)}</p>")
-                + $"<p>{Time(at, lang, w)}</p><p><b>{Text(w.NotYouTitle)}</b> {notYou}</p><p>{Text(w.NoHealth)}</p>";
+                + $"<p>{Time(at, timeZone, lang, w)}</p><p><b>{Text(w.NotYouTitle)}</b> {notYou}</p><p>{Text(w.NoHealth)}</p>";
             return new OtpEmailMessage(WebUtility.HtmlDecode(title), plain);
         }
 
@@ -92,7 +95,7 @@ public static class ProviderLinkedEmail
             .Replace("{{CHIP}}", Text(w.Chip))
             .Replace("{{INTRO}}", intro)
             .Replace("{{METHOD}}", WebUtility.HtmlEncode(name))
-            .Replace("{{TIME}}", Time(at, lang, w))
+            .Replace("{{TIME}}", Time(at, timeZone, lang, w))
             .Replace("{{NOT_YOU_TITLE}}", Text(w.NotYouTitle))
             .Replace("{{NOT_YOU_BODY}}", notYou)
             .Replace("{{NO_HEALTH}}", Text(w.NoHealth))
@@ -102,15 +105,24 @@ public static class ProviderLinkedEmail
         return new OtpEmailMessage(WebUtility.HtmlDecode(title), html);
     }
 
-    // "08/12/2026 · 11:25 PM UTC"; in Arabic with Arabic-Indic digits and ص/م.
-    private static string Time(DateTime at, string lang, Words w)
+    // "08/12/2026 · 11:25 PM" in the reader's zone, or "… UTC" without one; in Arabic with
+    // Arabic-Indic digits and ص/م.
+    private static string Time(DateTime at, string? timeZone, string lang, Words w)
     {
-        var utc = at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : at;
-        var hour12 = utc.Hour % 12 == 0 ? 12 : utc.Hour % 12;
-        var ampm = w.AmPm.Split('|')[utc.Hour < 12 ? 0 : 1];
+        var utc = at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : DateTime.SpecifyKind(at, DateTimeKind.Utc);
+        var zone = FindZone(timeZone);
+        var t = zone is null ? utc : TimeZoneInfo.ConvertTimeFromUtc(utc, zone);
+        var hour12 = t.Hour % 12 == 0 ? 12 : t.Hour % 12;
+        var ampm = w.AmPm.Split('|')[t.Hour < 12 ? 0 : 1];
         string D(int v, int width) => OtpEmail.Digits(v, lang).PadLeft(width, lang == "ar" ? '٠' : '0');
-        return WebUtility.HtmlEncode(
-            $"{D(utc.Day, 2)}/{D(utc.Month, 2)}/{D(utc.Year, 4)} · {D(hour12, 1)}:{D(utc.Minute, 2)} {ampm} {w.Utc}");
+        var text = $"{D(t.Day, 2)}/{D(t.Month, 2)}/{D(t.Year, 4)} · {D(hour12, 1)}:{D(t.Minute, 2)} {ampm}";
+        return WebUtility.HtmlEncode(zone is null ? $"{text} {w.Utc}" : text);
+    }
+
+    private static TimeZoneInfo? FindZone(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 64) return null;
+        return TimeZoneInfo.TryFindSystemTimeZoneById(id.Trim(), out var zone) ? zone : null;
     }
 
     private static string DropDeviceRow(string layout)

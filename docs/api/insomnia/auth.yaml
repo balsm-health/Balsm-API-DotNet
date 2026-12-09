@@ -402,7 +402,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"id_token\": \"google-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\"\n}\n"
+      text: "{\n  \"id_token\": \"google-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\",\n  \"time_zone\": \"Africa/Cairo\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -443,7 +443,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"id_token\": \"apple-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\",\n  \"authorization_code\": \"apple-authorization-code-placeholder\",\n  \"nonce\": \"apple-raw-nonce-placeholder\",\n  \"given_name\": \"Jane\",\n  \"family_name\": \"Doe\"\n}\n"
+      text: "{\n  \"id_token\": \"apple-id-token-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"country_code\": \"EG\",\n  \"authorization_code\": \"apple-authorization-code-placeholder\",\n  \"nonce\": \"apple-raw-nonce-placeholder\",\n  \"given_name\": \"Jane\",\n  \"family_name\": \"Doe\",\n  \"time_zone\": \"Africa/Cairo\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -560,7 +560,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"code\": \"482913\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\"\n}\n"
+      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"code\": \"482913\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"time_zone\": \"Africa/Cairo\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true

@@ -81,4 +81,26 @@ public sealed class ProviderLinkedEmailTests
         message.Subject.Should().Be("Your Google sign-in changed");
         message.Html.Should().Contain("The previous one no longer works.");
     }
+
+    [Fact]
+    public void Render_WithTimeZone_ShowsLocalTimeWithoutUtcLabel()
+    {
+        var html = WebUtility.HtmlDecode(
+            ProviderLinkedEmail.Render(Layout("en"), "en", "google", "Pixel 8", At, false, "Africa/Cairo").Html);
+
+        html.Should().Contain("01/01/2025 · 11:05 PM");
+        html.Should().NotContain("11:05 PM UTC");
+    }
+
+    [Theory]
+    [InlineData("Mars/Olympus_Mons")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Render_UnknownTimeZone_FallsBackToUtc(string? zone)
+    {
+        var html = WebUtility.HtmlDecode(
+            ProviderLinkedEmail.Render(Layout("en"), "en", "google", null, At, false, zone).Html);
+
+        html.Should().Contain("01/01/2025 · 9:05 PM UTC");
+    }
 }

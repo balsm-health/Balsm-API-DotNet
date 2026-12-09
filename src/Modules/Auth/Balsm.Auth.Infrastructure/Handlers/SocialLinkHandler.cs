@@ -127,7 +127,8 @@ public sealed class SocialLinkHandler(
 
         try
         {
-            await mailer.SendLinkedNoticeAsync(ticket.TargetEmail!, ticket.Provider, ticket.Language, cmd.DeviceLabel, linked.Value, ct).ConfigureAwait(false);
+            await mailer.SendLinkedNoticeAsync(
+                ticket.TargetEmail!, ticket.Provider, ticket.Language, cmd.DeviceLabel, linked.Value, ct, cmd.TimeZone).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

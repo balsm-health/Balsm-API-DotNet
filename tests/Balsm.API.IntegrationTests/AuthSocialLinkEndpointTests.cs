@@ -474,7 +474,7 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
             return Task.FromResult(OtpDelivery.Sent);
         }
 
-        public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct)
+        public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct, string? timeZone = null)
         {
             lock (Notices) Notices.Add((email, provider));
             return Task.CompletedTask;

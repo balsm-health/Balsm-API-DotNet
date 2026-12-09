@@ -74,7 +74,8 @@ public sealed record SendSocialLinkCodeCommand(string Ticket, string? Email, str
 /// <c>IdentityInUse</c>; throws <see cref="SocialLinkCodeRejected"/> for a wrong code and
 /// <see cref="AccountLockedException"/> on the last wrong try and while paused.
 /// </summary>
-public sealed record VerifySocialLinkCommand(string Ticket, string Code, Guid DeviceId, string DeviceLabel)
+/// <param name="TimeZone">The device's IANA time zone; the time in the heads-up email.</param>
+public sealed record VerifySocialLinkCommand(string Ticket, string Code, Guid DeviceId, string DeviceLabel, string? TimeZone = null)
     : IRequest<Result<AuthTokenResult>>;
 
 /// <summary>A wrong code, with the tries the ticket has left.</summary>

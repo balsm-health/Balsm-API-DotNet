@@ -1297,6 +1297,13 @@
               "null",
               "string"
             ]
+          },
+          "time_zone": {
+            "description": "The device's IANA time zone (e.g. Africa/Cairo); the time shown in a provider-linked email",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -1898,6 +1905,12 @@
           },
           "ticket": {
             "type": "string"
+          },
+          "time_zone": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

@@ -50,7 +50,7 @@ internal sealed class CapturingLinkMailer : ISocialLinkMailer
         return Task.FromResult(OtpDelivery.Sent);
     }
 
-    public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct)
+    public Task SendLinkedNoticeAsync(string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct, string? timeZone = null)
     {
         Notices.Add((email, provider));
         return Task.CompletedTask;

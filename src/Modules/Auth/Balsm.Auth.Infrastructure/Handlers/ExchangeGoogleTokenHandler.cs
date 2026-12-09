@@ -54,7 +54,7 @@ public sealed class ExchangeGoogleTokenHandler(
                 // its word is the mailbox owner's, who can already reset the
                 // password, so the account is linked and the owner told.
                 if (payload.EmailIsGoogleManaged
-                    && await LinkToExistingAsync(match, signUp, cmd.DeviceId, cmd.DeviceLabel, cmd.Language, ct) is { } linked)
+                    && await LinkToExistingAsync(match, signUp, cmd, ct) is { } linked)
                     return linked;
 
                 // Any other address, or an account that has another Google: the
@@ -79,11 +79,11 @@ public sealed class ExchangeGoogleTokenHandler(
     /// has another Google (or the subject was connected meanwhile): the caller
     /// offers the choice instead.
     private async Task<AuthTokenResult?> LinkToExistingAsync(
-        UserIdentity match, SocialSignUpRequest signUp, Guid deviceId, string? deviceLabel, string? language, CancellationToken ct)
+        UserIdentity match, SocialSignUpRequest signUp, ExchangeGoogleTokenCommand cmd, CancellationToken ct)
     {
         AuthTokenResult? session = null;
         var linked = await SocialLinking.AddIdentityAsync(authDb, match.UserId, signUp,
-            () => session = SocialSignUp.IssueSession(authDb, jwt, match.UserId, match.EmailNormalized, deviceId, isNewUser: false), ct);
+            () => session = SocialSignUp.IssueSession(authDb, jwt, match.UserId, match.EmailNormalized, cmd.DeviceId, isNewUser: false), ct);
         if (linked.IsFailure)
         {
             authDb.ChangeTracker.Clear();
@@ -93,7 +93,8 @@ public sealed class ExchangeGoogleTokenHandler(
         logger.LogInformation("Google linked to user {UserId} at sign-in (Google-managed address)", match.UserId);
         try
         {
-            await mailer.SendLinkedNoticeAsync(match.EmailNormalized!, signUp.Provider, language, deviceLabel, replaced: false, ct);
+            await mailer.SendLinkedNoticeAsync(
+                match.EmailNormalized!, signUp.Provider, cmd.Language, cmd.DeviceLabel, replaced: false, ct, cmd.TimeZone);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

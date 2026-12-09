@@ -123,7 +123,8 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     /// the email is not sent (logged without the address).
     /// </summary>
     public async Task SendProviderLinkedAsync(
-        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct)
+        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct,
+        string? timeZone = null)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
@@ -146,7 +147,7 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
             logger.LogError("Account-notice email layout missing for {Language}; sending the plain fallback", lang);
         }
 
-        var message = ProviderLinkedEmail.Render(layout, lang, provider, deviceLabel, DateTime.UtcNow, replaced);
+        var message = ProviderLinkedEmail.Render(layout, lang, provider, deviceLabel, DateTime.UtcNow, replaced, timeZone);
         await SendViaResendAsync(email, message.Subject, message.Html, logo, ct).ConfigureAwait(false);
     }
 

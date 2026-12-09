@@ -121,7 +121,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
             var result = await mediator.Send(
                 new ExchangeGoogleTokenCommand(
                     req.IdToken, req.DeviceId, req.DeviceLabel, req.CountryCode, AllowNewAccounts: SocialSignInEnabled,
-                    Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0]), ct);
+                    Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0], TimeZone: req.TimeZone), ct);
             // linked_existing: Google was just linked to the account its Google-managed
             // address already signed in to; the app says "signed in to your existing account".
             return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser, linked_existing = result.LinkedExisting } });
@@ -528,7 +528,8 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         Result<AuthTokenResult> result;
         try
         {
-            result = await mediator.Send(new VerifySocialLinkCommand(req.Ticket, req.Code, req.DeviceId, req.DeviceLabel), ct);
+            result = await mediator.Send(
+                new VerifySocialLinkCommand(req.Ticket, req.Code, req.DeviceId, req.DeviceLabel, req.TimeZone), ct);
         }
         catch (SocialLinkCodeRejected ex)
         {
@@ -633,7 +634,9 @@ public sealed record OidcRequest(
     [property: Description("Apple only: given name from the first authorization; saved for a new account")]
     string? GivenName = null,
     [property: Description("Apple only: family name from the first authorization; saved for a new account")]
-    string? FamilyName = null);
+    string? FamilyName = null,
+    [property: Description("The device's IANA time zone (e.g. Africa/Cairo); the time shown in a provider-linked email")]
+    string? TimeZone = null);
 /// <summary>Body Apple POSTs to <c>/auth/apple/notifications</c>.</summary>
 /// <param name="Payload">Apple-signed JWT whose <c>events</c> claim describes the event. Never logged.</param>
 public sealed record AppleServerNotificationRequest(string? Payload);
@@ -676,7 +679,8 @@ public sealed record SocialLinkCodeData(int ExpiresInSeconds);
 
 /// <param name="Ticket">The <c>link.ticket</c> from the sign-in's 409.</param>
 /// <param name="Code">The 6-digit code from the email, as typed or pasted.</param>
-public sealed record SocialLinkVerifyRequest(string Ticket, string Code, Guid DeviceId, string DeviceLabel);
+/// <param name="TimeZone">The device's IANA time zone (e.g. <c>Africa/Cairo</c>); the time shown in the heads-up email.</param>
+public sealed record SocialLinkVerifyRequest(string Ticket, string Code, Guid DeviceId, string DeviceLabel, string? TimeZone = null);
 
 /// <param name="Ticket">The <c>link.ticket</c> from the sign-in's 409.</param>
 public sealed record SocialLinkSeparateRequest(string Ticket, Guid DeviceId, string DeviceLabel);
