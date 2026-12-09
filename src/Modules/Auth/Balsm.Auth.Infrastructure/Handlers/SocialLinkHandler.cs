@@ -119,7 +119,14 @@ public sealed class SocialLinkHandler(
 
         var linked = await SocialLinking.AddIdentityAsync(
             authDb, targetId, SignUpOf(ticket), () => ticket.Consume(now), ct, replaceExisting: true).ConfigureAwait(false);
-        if (linked.IsFailure) return Result.Failure<AuthTokenResult>(linked.Error!);
+        if (linked.IsFailure)
+        {
+            // A parallel verify of the same ticket linked first: to this caller the
+            // ticket is used (410), not the provider account taken elsewhere (409).
+            var usedMeanwhile = await authDb.SocialLinkTickets
+                .AnyAsync(t => t.Id == ticket.Id && t.ConsumedAt != null, ct).ConfigureAwait(false);
+            return Result.Failure<AuthTokenResult>(usedMeanwhile ? AuthErrors.LinkExpired : linked.Error!);
+        }
 
         // An account with no name yet takes the provider's; a name already set is never replaced.
         await accountProvisioner.SeedNameAsync(targetId, givenName, familyName, ct).ConfigureAwait(false);

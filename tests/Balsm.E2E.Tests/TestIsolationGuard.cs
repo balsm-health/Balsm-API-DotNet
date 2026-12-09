@@ -35,6 +35,8 @@ internal static class TestIsolationGuard
             || s.Contains("server=localhost") || s.Contains("server=127.0.0.1")
             || s.StartsWith("localhost") || s.StartsWith("127.0.0.1");
         if (!local) return false;
+        // An opt-in throwaway E2E database (BALSM_E2E_POSTGRES) is isolated by name.
+        if (s.Contains("database=balsm_e2e")) return false;
         // Postgres 5432/5433 (Npgsql default 5432 when no port), Redis 6379.
         return s.Contains("port=5432") || s.Contains("port=5433") || s.Contains(":6379")
             || s.Contains(":5432") || s.Contains(":5433")

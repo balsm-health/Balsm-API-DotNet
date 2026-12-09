@@ -9,6 +9,11 @@ namespace Balsm.E2E.Tests;
 /// <summary>
 /// The whole host — every module, the real middleware pipeline, migrations
 /// applied on boot — against throwaway SQLite files, driven over HTTP only.
+/// Opt-in PostgreSQL: set <c>BALSM_E2E_POSTGRES</c> to the connection string of a
+/// throwaway database whose name starts with <c>balsm_e2e</c>; the cloud
+/// contexts use the same server with <c>_cloud</c> appended to the name. Both
+/// databases must exist. On empty databases the test classes, booting in
+/// parallel, race to apply migrations: run one class first to migrate them.
 /// </summary>
 public sealed class E2EWebAppFactory : WebApplicationFactory<Program>
 {
@@ -26,12 +31,20 @@ public sealed class E2EWebAppFactory : WebApplicationFactory<Program>
     {
         // UseSetting, not ConfigureAppConfiguration: top-level Program reads its
         // configuration before ConfigureAppConfiguration callbacks apply.
+        var postgres = Environment.GetEnvironmentVariable("BALSM_E2E_POSTGRES");
+        string? cloudPostgres = null;
+        if (postgres is not null)
+        {
+            var cloud = new Npgsql.NpgsqlConnectionStringBuilder(postgres);
+            cloud.Database += "_cloud";
+            cloudPostgres = cloud.ConnectionString;
+        }
         foreach (var (key, value) in new Dictionary<string, string>
         {
-            ["Database:Provider"] = "Sqlite",
-            ["Database:ConnectionString"] = $"Data Source={_localDb}",
-            ["CloudDatabase:Provider"] = "Sqlite",
-            ["CloudDatabase:ConnectionString"] = $"Data Source={_cloudDb}",
+            ["Database:Provider"] = postgres is null ? "Sqlite" : "postgresql",
+            ["Database:ConnectionString"] = postgres ?? $"Data Source={_localDb}",
+            ["CloudDatabase:Provider"] = postgres is null ? "Sqlite" : "postgresql",
+            ["CloudDatabase:ConnectionString"] = cloudPostgres ?? $"Data Source={_cloudDb}",
             ["Jwt:Secret"] = "test-secret-at-least-32-bytes-long!!",
             ["Jwt:Issuer"] = "balsm-test",
             ["Jwt:Audience"] = "balsm-app",
