@@ -303,14 +303,14 @@ public sealed class StableIdentityKeyTests : IDisposable
     }
 
     [Fact]
-    public async Task SocialSignIn_EmailMatchNotManagedByGoogle_HoldsBackAndCreatesNothing()
+    public async Task SocialSignIn_CustomDomainMatch_HoldsBackAndCreatesNothing()
     {
         var emailUserId = await SeedEmailIdentityAsync("jane.doe@example.test");
-        await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
+        await SeedEmailIdentityAsync("apple.user@clinic.example");
 
         var google = () => GoogleHandler(new GoogleTokenPayload("g-sub-3", "jane.doe@example.test", true))
             .Handle(GoogleCommand(), CancellationToken.None);
-        var apple = () => AppleHandler(new AppleTokenPayload("a-sub-3", "hossam.eldin.mi@gmail.com", true, false, AppleNonceHash))
+        var apple = () => AppleHandler(new AppleTokenPayload("a-sub-3", "Apple.User@clinic.example", true, false, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None);
 
         (await google.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Email.Should().Be("jane.doe@example.test");
@@ -355,7 +355,7 @@ public sealed class StableIdentityKeyTests : IDisposable
         var emailUserId = await SeedEmailIdentityAsync("auto.off@gmail.com");
 
         var act = () => GoogleHandler(new GoogleTokenPayload("g-link-off", "auto.off@gmail.com", true))
-            .Handle(GoogleCommand() with { AutoLinkGoogleManaged = false }, CancellationToken.None);
+            .Handle(GoogleCommand() with { AutoLinkVerifiedConsumerEmail = false }, CancellationToken.None);
 
         (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
         (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.UserId == emailUserId)).Should().Be(1);
@@ -408,6 +408,100 @@ public sealed class StableIdentityKeyTests : IDisposable
 
         result.UserId.Should().NotBe(emailUserId);
         result.LinkedExisting.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_OutlookMatch_LinksToExistingAccount()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("jane.doe@outlook.com");
+        var mailer = new CapturingLinkMailer();
+
+        var result = await GoogleHandler(new GoogleTokenPayload("g-link-outlook", "Jane.Doe@Outlook.com", true), mailer)
+            .Handle(GoogleCommand(), CancellationToken.None);
+
+        (result.UserId, result.LinkedExisting).Should().Be((emailUserId, true));
+        mailer.Notices.Should().ContainSingle().Which.Should().Be(("jane.doe@outlook.com", "google"));
+    }
+
+    [Fact]
+    public async Task GoogleSignIn_OutlookMatchWithAutoLinkOff_HoldsBackForTheCode()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("off.user@outlook.com");
+
+        var act = () => GoogleHandler(new GoogleTokenPayload("g-outlook-off", "off.user@outlook.com", true))
+            .Handle(GoogleCommand() with { AutoLinkVerifiedConsumerEmail = false }, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
+        (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.UserId == emailUserId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AppleSignIn_SharedICloudMatch_LinksSignsInNotifiesAndAudits()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("jane.doe@icloud.com");
+        var mailer = new CapturingLinkMailer();
+        var audit = new RecordingAuditLogWriter();
+
+        var result = await AppleHandler(new AppleTokenPayload("a-link-1", "Jane.Doe@iCloud.com", true, false, AppleNonceHash), mailer, audit)
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (result.UserId, result.IsNewUser, result.LinkedExisting).Should().Be((emailUserId, false, true));
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        (apple.UserId, apple.AppleConsentAt is not null, apple.EmailConfirmedAt is not null).Should().Be((emailUserId, true, true));
+        mailer.Notices.Should().ContainSingle().Which.Should().Be(("jane.doe@icloud.com", "apple"));
+        mailer.Codes.Should().BeEmpty();
+        audit.Rows.Should().ContainSingle().Which.Action.Should().Be("SocialLink.AutoLinked");
+        audit.Rows[0].DetailsJson.Should().Contain("\"provider\":\"apple\"");
+    }
+
+    [Fact]
+    public async Task AppleSignIn_SharedGmailDotVariantMatch_Links()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("hossameldinmi@gmail.com");
+
+        var result = await AppleHandler(new AppleTokenPayload("a-link-2", "hossam.eldin.mi@gmail.com", true, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (result.UserId, result.LinkedExisting).Should().Be((emailUserId, true));
+    }
+
+    [Fact]
+    public async Task AppleSignIn_ConsumerMatchWithAutoLinkOff_HoldsBackForTheCode()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("apple.off@icloud.com");
+
+        var act = () => AppleHandler(new AppleTokenPayload("a-link-off", "apple.off@icloud.com", true, false, AppleNonceHash))
+            .Handle(AppleCommand() with { AutoLinkVerifiedConsumerEmail = false }, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
+        (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.UserId == emailUserId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AppleSignIn_ConsumerMatchButAccountHasAnotherApple_HoldsBackSayingSo()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("two.apples@icloud.com");
+        _db.UserIdentities.Add(UserIdentity.Create(emailUserId, "apple", "a-old", "old@privaterelay.appleid.com"));
+        await _db.SaveChangesAsync();
+        var mailer = new CapturingLinkMailer();
+
+        var act = () => AppleHandler(new AppleTokenPayload("a-link-3", "two.apples@icloud.com", true, false, AppleNonceHash), mailer)
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.ProviderAlreadyLinked.Should().BeTrue();
+        (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.Provider == "apple")).Should().Be(1);
+        mailer.Notices.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AppleSignIn_UnverifiedConsumerMatch_HoldsBack()
+    {
+        await SeedEmailIdentityAsync("unverified@icloud.com");
+
+        var act = () => AppleHandler(new AppleTokenPayload("a-link-4", "unverified@icloud.com", false, false, AppleNonceHash))
+            .Handle(AppleCommand(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
     }
 
     // ── Migration (SQLite set) ────────────────────────────────────────────
@@ -662,9 +756,9 @@ public sealed class StableIdentityKeyTests : IDisposable
     [Fact]
     public async Task AppleSignUp_MailboxOwnedByAnotherAccount_SkipsEmailAndStillSignsIn()
     {
-        var other = await SeedEmailIdentityAsync("me@icloud.com");
+        var other = await SeedEmailIdentityAsync("me@example.test");
 
-        var result = await Separate(AppleHandler(new AppleTokenPayload("a-new-3", "me@icloud.com", true, false, AppleNonceHash))
+        var result = await Separate(AppleHandler(new AppleTokenPayload("a-new-3", "me@example.test", true, false, AppleNonceHash))
             .Handle(AppleCommand(), CancellationToken.None));
 
         result.IsNewUser.Should().BeTrue();
@@ -724,11 +818,12 @@ public sealed class StableIdentityKeyTests : IDisposable
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
         mailer ?? new CapturingLinkMailer(), new RecordingAuditLogWriter(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
 
-    private ExchangeAppleTokenHandler AppleHandler(AppleTokenPayload payload) => new(
+    private ExchangeAppleTokenHandler AppleHandler(
+        AppleTokenPayload payload, CapturingLinkMailer? mailer = null, RecordingAuditLogWriter? audit = null) => new(
         _db, new AccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload),
         new UnconfiguredAppleTokenClient(), new AppleRefreshTokenCipher(_config),
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
-        NullLogger<ExchangeAppleTokenHandler>.Instance);
+        mailer ?? new CapturingLinkMailer(), audit ?? new RecordingAuditLogWriter(), NullLogger<ExchangeAppleTokenHandler>.Instance);
 
     private Task<AuthTokenResult> Separate(Task<AuthTokenResult> signIn) =>
         SocialLinkTestSupport.OrSeparateAsync(signIn, _db, new AccountProvisioner(_accountDb), _config);

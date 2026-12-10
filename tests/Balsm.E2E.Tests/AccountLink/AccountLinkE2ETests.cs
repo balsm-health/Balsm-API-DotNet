@@ -30,13 +30,13 @@ namespace Balsm.E2E.Tests.AccountLink;
 /// read only to assert, and written only to move the clock (ticket expiry, the
 /// resend gap). Each test gets its own host so the per-IP sign-in bucket starts
 /// empty. Fake validators read the ID token as
-/// <c>sub|email|hd|unverified|given|family</c> (Google) and <c>sub|email|private</c> (Apple).
+/// <c>sub|email|hd|unverified|given|family</c> (Google) and <c>sub|email|private|unverified</c> (Apple).
 /// </summary>
 public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixture<E2EWebAppFactory>
 {
     private const string RawNonce = "e2e-link-nonce";
 
-    private Rig NewRig(bool enabled = true)
+    private Rig NewRig(bool enabled = true, bool? autoLink = null)
     {
         var mailer = new CapturingLinkMailer();
         var host = factory.WithWebHostBuilder(b =>
@@ -47,6 +47,7 @@ public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixtur
                 ["Google:ClientId"] = "e2e.apps.googleusercontent.com",
                 ["Apple:ClientId"] = "app.balsm.e2e",
             };
+            if (autoLink is { } on) settings["SocialSignIn:AutoLinkVerifiedConsumerEmail"] = on ? "true" : "false";
             foreach (var (key, value) in settings) b.UseSetting(key, value);
             b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
             b.ConfigureTestServices(services =>
@@ -102,14 +103,19 @@ public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixtur
             time_zone = timeZone,
         });
 
-    private static Task<HttpResponseMessage> AppleAsync(Rig rig, string sub, string? email, bool isPrivate = false) =>
+    private static Task<HttpResponseMessage> AppleAsync(
+        Rig rig, string sub, string? email, bool isPrivate = false, bool verified = true,
+        string? given = null, string? family = null, string deviceLabel = "e2e", string? timeZone = null) =>
         rig.Host.CreateClient().PostAsJsonAsync("/auth/apple", new
         {
-            id_token = $"{sub}|{email}|{(isPrivate ? "private" : "")}",
+            id_token = $"{sub}|{email}|{(isPrivate ? "private" : "")}|{(verified ? "" : "unverified")}",
             device_id = Guid.NewGuid(),
-            device_label = "e2e",
+            device_label = deviceLabel,
             country_code = "EG",
             nonce = RawNonce,
+            given_name = given,
+            family_name = family,
+            time_zone = timeZone,
         });
 
     private static Task<HttpResponseMessage> CodeAsync(Rig rig, string ticket, string? email = null) =>
@@ -356,6 +362,118 @@ public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixtur
         var apple = (await IdentityAsync(rig, "apple", sub))!;
         apple.UserId.Should().Be(userId);
         apple.AppleConsentAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Google_OutlookMatch_AutoLinksAndSendsHeadsUp()
+    {
+        using var rig = NewRig();
+        var email = $"{Unique("ol")}@outlook.com";
+        var userId = await SeedAccountAsync(rig, email);
+        var sub = Unique("g");
+
+        var session = await SessionAsync(await GoogleAsync(rig, sub, email.ToUpperInvariant(), deviceLabel: "Pixel 9"));
+
+        (session.GetProperty("user_id").GetGuid(), session.GetProperty("linked_existing").GetBoolean()).Should().Be((userId, true));
+        (await IdentityAsync(rig, "google", sub))!.UserId.Should().Be(userId);
+        rig.Mailer.Notices.Should().ContainSingle().Which.Should().Be(new LinkedNotice(email, "google", "Pixel 9", false, null));
+        rig.Mailer.Codes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Google_OutlookMatchWithAutoLinkOff_OffersLink()
+    {
+        using var rig = NewRig(autoLink: false);
+        var email = $"{Unique("ol")}@outlook.com";
+        await SeedAccountAsync(rig, email);
+        var sub = Unique("g");
+
+        var offer = await OfferAsync(await GoogleAsync(rig, sub, email));
+
+        offer.GetProperty("reason").GetString().Should().Be("email_match");
+        (await IdentityAsync(rig, "google", sub)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Apple_SharedICloudOfNamelessAccount_AutoLinksSeedsNameAndSendsHeadsUp()
+    {
+        using var rig = NewRig();
+        var email = $"{Unique("ic")}@icloud.com";
+        var userId = await SeedAccountAsync(rig, email);
+        var sub = Unique("a");
+
+        var session = await SessionAsync(await AppleAsync(rig, sub, email,
+            given: "Jane", family: "Doe", deviceLabel: "iPhone 16", timeZone: "Africa/Cairo"));
+
+        session.GetProperty("user_id").GetGuid().Should().Be(userId);
+        session.GetProperty("is_new_user").GetBoolean().Should().BeFalse();
+        session.GetProperty("linked_existing").GetBoolean().Should().BeTrue();
+        var apple = (await IdentityAsync(rig, "apple", sub))!;
+        (apple.UserId, apple.AppleConsentAt is not null).Should().Be((userId, true));
+        var account = await AccountAsync(rig, userId);
+        (account.FirstName, account.LastName).Should().Be(("Jane", "Doe"));
+        rig.Mailer.Notices.Should().ContainSingle().Which.Should().Be(
+            new LinkedNotice(email, "apple", "iPhone 16", false, "Africa/Cairo"));
+        rig.Mailer.Codes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apple_SharedGmailOfNamedAccount_AutoLinksWithoutReplacingTheName()
+    {
+        using var rig = NewRig();
+        var local = Unique("gm");
+        var userId = await SeedAccountAsync(rig, $"{local}@gmail.com", firstName: "Mona");
+
+        var session = await SessionAsync(await AppleAsync(rig, Unique("a"), $"{local[..3]}.{local[3..]}@gmail.com", given: "Jane", family: "Doe"));
+
+        (session.GetProperty("user_id").GetGuid(), session.GetProperty("linked_existing").GetBoolean()).Should().Be((userId, true));
+        var account = await AccountAsync(rig, userId);
+        (account.FirstName, account.LastName).Should().Be(("Mona", "Existing"));
+    }
+
+    [Fact]
+    public async Task Apple_ConsumerMatchWithAutoLinkOff_OffersLink()
+    {
+        using var rig = NewRig(autoLink: false);
+        var email = $"{Unique("ic")}@icloud.com";
+        await SeedAccountAsync(rig, email);
+        var sub = Unique("a");
+
+        var offer = await OfferAsync(await AppleAsync(rig, sub, email));
+
+        (offer.GetProperty("reason").GetString(), offer.GetProperty("provider").GetString()).Should().Be(("email_match", "apple"));
+        (await IdentityAsync(rig, "apple", sub)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Apple_UnverifiedConsumerMatch_OffersLink()
+    {
+        using var rig = NewRig();
+        var email = $"{Unique("ic")}@icloud.com";
+        await SeedAccountAsync(rig, email);
+
+        var offer = await OfferAsync(await AppleAsync(rig, Unique("a"), email, verified: false));
+
+        offer.GetProperty("reason").GetString().Should().Be("email_match");
+        rig.Mailer.Notices.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apple_ConsumerMatchButAccountHasOtherApple_IsHeldBackThenReplaced()
+    {
+        using var rig = NewRig();
+        var email = $"{Unique("ic")}@icloud.com";
+        var oldSub = Unique("a-old");
+        var userId = await SeedAccountAsync(rig, email, social: ("apple", oldSub, $"{Unique("r")}@privaterelay.appleid.com"));
+        var sub = Unique("a");
+
+        var offer = await OfferAsync(await AppleAsync(rig, sub, email));
+        offer.GetProperty("provider_already_linked").GetBoolean().Should().BeTrue();
+        var linked = await LinkAsync(rig, offer.GetProperty("ticket").GetString()!);
+
+        linked.GetProperty("user_id").GetGuid().Should().Be(userId);
+        (await IdentityAsync(rig, "apple", sub))!.UserId.Should().Be(userId);
+        (await IdentityAsync(rig, "apple", oldSub)).Should().BeNull();
     }
 
     [Fact]
@@ -663,7 +781,7 @@ public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixtur
         }
     }
 
-    /// <summary>Reads the ID token as <c>sub|email|private</c>, bound to <see cref="RawNonce"/>.</summary>
+    /// <summary>Reads the ID token as <c>sub|email|private|unverified</c>, bound to <see cref="RawNonce"/>.</summary>
     private sealed class PipeAppleValidator(
         IConfiguration configuration, IHttpClientFactory httpClientFactory, HybridCache cache, ILogger<AppleOidcValidator> logger)
         : AppleOidcValidator(configuration, httpClientFactory, cache, logger)
@@ -675,8 +793,9 @@ public sealed class AccountLinkE2ETests(E2EWebAppFactory factory) : IClassFixtur
         {
             var parts = idToken.Split('|');
             var email = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
+            var verified = email is not null && !(parts.Length > 3 && parts[3] == "unverified");
             return Task.FromResult<AppleTokenPayload?>(new AppleTokenPayload(
-                parts[0], email, email is not null, parts.Length > 2 && parts[2] == "private", NonceHash));
+                parts[0], email, verified, parts.Length > 2 && parts[2] == "private", NonceHash));
         }
     }
 }

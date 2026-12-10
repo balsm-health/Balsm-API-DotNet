@@ -39,7 +39,8 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
     private const string RawNonce = "link-nonce";
 
     private WebApplicationFactory<Program> Host(
-        CapturingLinkMailer mailer, bool enabled = true, RecordingAuditLogWriter? audit = null, bool? autoLink = null) =>
+        CapturingLinkMailer mailer, bool enabled = true, RecordingAuditLogWriter? audit = null, bool? autoLink = null,
+        bool? legacyAutoLink = null) =>
         factory.WithWebHostBuilder(b =>
         {
             var settings = new Dictionary<string, string?>
@@ -48,7 +49,8 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
                 ["Google:ClientId"] = "test.apps.googleusercontent.com",
                 ["Apple:ClientId"] = "app.balsm.test",
             };
-            if (autoLink is { } on) settings["SocialSignIn:AutoLinkGoogleManaged"] = on ? "true" : "false";
+            if (autoLink is { } on) settings["SocialSignIn:AutoLinkVerifiedConsumerEmail"] = on ? "true" : "false";
+            if (legacyAutoLink is { } legacy) settings["SocialSignIn:AutoLinkGoogleManaged"] = legacy ? "true" : "false";
             foreach (var (key, value) in settings) b.UseSetting(key, value);
             b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
             b.ConfigureTestServices(services =>
@@ -209,6 +211,66 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
         else
         {
             (await LinkOfferAsync(response)).GetProperty("reason").GetString().Should().Be("email_match");
+            mailer.Notices.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task PostGoogle_LegacySwitchOffWithoutTheNewOne_StillHoldsBack()
+    {
+        var mailer = new CapturingLinkMailer();
+        using var host = Host(mailer, legacyAutoLink: false);
+        var local = Unique("lg").Replace("-", "");
+        await SeedAccountAsync(host, $"{local}@gmail.com");
+
+        var response = await GoogleAsync(host, Unique("g"), $"{local}@gmail.com");
+
+        (await LinkOfferAsync(response)).GetProperty("reason").GetString().Should().Be("email_match");
+    }
+
+    [Fact]
+    public async Task PostGoogle_OutlookHasAccount_LinksAndSignsInToIt()
+    {
+        var mailer = new CapturingLinkMailer();
+        using var host = Host(mailer);
+        var email = $"{Unique("ol")}@outlook.com";
+        var userId = await SeedAccountAsync(host, email);
+
+        var response = await GoogleAsync(host, Unique("g"), email.ToUpperInvariant());
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = await DataAsync(response);
+        (data.GetProperty("user_id").GetGuid(), data.GetProperty("linked_existing").GetBoolean()).Should().Be((userId, true));
+        mailer.Notices.Should().ContainSingle().Which.Should().Be((email, "google"));
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task PostApple_SharedICloudHasAccount_AutoLinkSwitchDecides(bool autoLink, HttpStatusCode expected)
+    {
+        var mailer = new CapturingLinkMailer();
+        var audit = new RecordingAuditLogWriter();
+        using var host = Host(mailer, audit: audit, autoLink: autoLink);
+        var email = $"{Unique("ic")}@icloud.com";
+        var userId = await SeedAccountAsync(host, email);
+        var sub = Unique("a");
+
+        var response = await AppleAsync(host, sub, email);
+
+        response.StatusCode.Should().Be(expected);
+        if (autoLink)
+        {
+            var data = await DataAsync(response);
+            (data.GetProperty("user_id").GetGuid(), data.GetProperty("is_new_user").GetBoolean(), data.GetProperty("linked_existing").GetBoolean())
+                .Should().Be((userId, false, true));
+            (await IdentitiesAsync(host)).Single(i => i.ProviderSubject == sub).UserId.Should().Be(userId);
+            mailer.Notices.Should().ContainSingle().Which.Should().Be((email, "apple"));
+            audit.ShouldHaveOnly(userId, "SocialLink.AutoLinked", "apple", "success", email, sub);
+        }
+        else
+        {
+            (await LinkOfferAsync(response)).GetProperty("provider").GetString().Should().Be("apple");
             mailer.Notices.Should().BeEmpty();
         }
     }
