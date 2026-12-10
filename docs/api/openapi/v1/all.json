@@ -5341,7 +5341,10 @@
         },
         "tags": [
           "Auth"
-        ]
+        ],
+        "x-balsm-breaking": true,
+        "x-balsm-breaking-note": "A first sign-in whose email already has an account, or whose address Apple hid, no longer creates an account: 409 AccountLinkRequired.",
+        "x-balsm-breaking-since": "2026-12-08"
       }
     },
     "/auth/apple/notifications": {
@@ -5556,7 +5559,10 @@
         },
         "tags": [
           "Auth"
-        ]
+        ],
+        "x-balsm-breaking": true,
+        "x-balsm-breaking-note": "A first sign-in whose verified email already has an account no longer creates a second account: 200 linked_existing (Google-managed address) or 409 AccountLinkRequired.",
+        "x-balsm-breaking-since": "2026-12-08"
       }
     },
     "/auth/health": {

@@ -2,6 +2,7 @@ using Balsm.Auth.Application.Commands;
 using Balsm.Auth.Domain;
 using Balsm.Geofence.Domain;
 using Balsm.Infrastructure.Auth;
+using Balsm.Infrastructure.OpenApi;
 using Balsm.SharedKernel.Results;
 using FluentValidation;
 using FluentValidation.Results;
@@ -104,6 +105,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     // POST /auth/google  (T073b)
     [HttpPost("google")]
     [AllowAnonymous]
+    [BreakingChange("2026-12-08", "A first sign-in whose verified email already has an account no longer creates a second account: 200 linked_existing (Google-managed address) or 409 AccountLinkRequired.")]
     [SocialSignInRateLimit]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)] // CountryCodeRequired
@@ -146,6 +148,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     // POST /auth/apple  (T073b)
     [HttpPost("apple")]
     [AllowAnonymous]
+    [BreakingChange("2026-12-08", "A first sign-in whose email already has an account, or whose address Apple hid, no longer creates an account: 409 AccountLinkRequired.")]
     [SocialSignInRateLimit]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)] // CountryCodeRequired
