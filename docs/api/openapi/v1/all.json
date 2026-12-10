@@ -1871,6 +1871,25 @@
         ],
         "type": "object"
       },
+      "SocialLinkFieldError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "SocialLinkSeparateRequest": {
         "properties": {
           "device_id": {
@@ -1888,6 +1907,35 @@
           "ticket",
           "device_id",
           "device_label"
+        ],
+        "type": "object"
+      },
+      "SocialLinkValidationError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SocialLinkFieldError"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "SocialLinkValidationResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SocialLinkValidationError"
+          }
+        },
+        "required": [
+          "error"
         ],
         "type": "object"
       },
@@ -5964,7 +6012,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/SocialLinkValidationResponse"
                 }
               }
             },
@@ -6036,6 +6084,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialLinkValidationResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -6113,6 +6171,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialLinkValidationResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "401": {
             "content": {

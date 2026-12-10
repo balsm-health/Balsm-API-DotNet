@@ -64,7 +64,10 @@ C4Dynamic
   Rel(app, ctl, "7'. or POST /auth/social/link/separate {ticket} → new account (is_new_user true)")
 ```
 
-Failure modes: 410 `LinkExpired` (unknown, used or expired ticket), 401
+Failure modes: 400 with `error.fields` when the request is malformed
+(FluentValidation in the controller, before any ticket is read: ticket, 6-digit
+code after `OtpCode.Normalize`, email, device id, label/language/time-zone
+lengths), 410 `LinkExpired` (unknown, used or expired ticket), 401
 `InvalidCode` + `attempts_left`, 423 `AccountLocked` + `Retry-After` (third wrong
 code, or linking to that account paused), 429 (one code per 30 s, five per
 ticket, or the per-IP social bucket), 409 `IdentityInUse` (the provider account was

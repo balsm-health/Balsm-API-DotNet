@@ -3,6 +3,8 @@ using Balsm.Auth.Domain;
 using Balsm.Geofence.Domain;
 using Balsm.Infrastructure.Auth;
 using Balsm.SharedKernel.Results;
+using FluentValidation;
+using FluentValidation.Results;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +13,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using System.ComponentModel;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace Balsm.Auth.Api.Controllers;
 
@@ -461,7 +464,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType<SocialLinkCodeResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)] // InvalidEmail
+    [ProducesResponseType<SocialLinkValidationResponse>(StatusCodes.Status400BadRequest)] // InvalidTicket, InvalidEmail, InvalidLanguage
     [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
     [ProducesResponseType(StatusCodes.Status423Locked)] // AccountLocked, Retry-After header
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
@@ -469,15 +472,19 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [EndpointDescription("Step one of linking a held-back Apple/Google sign-in to an existing Balsm account: emails a 6-digit code to that account.")]
     [EndpointName("Auth_SocialLinkCode")]
     [Tags("Auth/AccountLink")]
-    public async Task<IActionResult> SocialLinkCode([FromBody] SocialLinkCodeRequest req, CancellationToken ct)
+    public async Task<IActionResult> SocialLinkCode(
+        [FromBody] SocialLinkCodeRequest req, [FromServices] IValidator<SendSocialLinkCodeCommand> validator, CancellationToken ct)
     {
         var language = !string.IsNullOrWhiteSpace(req.Language)
             ? req.Language
             : Request.Headers.AcceptLanguage.ToString().Split(',')[0];
+        var command = new SendSocialLinkCodeCommand(req.Ticket, req.Email, language);
+        var validation = await validator.ValidateAsync(command, ct);
+        if (!validation.IsValid) return Invalid(validation);
         Result<int> result;
         try
         {
-            result = await mediator.Send(new SendSocialLinkCodeCommand(req.Ticket, req.Email, language), ct);
+            result = await mediator.Send(command, ct);
         }
         catch (OtpRateLimitException ex)
         {
@@ -514,6 +521,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType<SocialSessionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SocialLinkValidationResponse>(StatusCodes.Status400BadRequest)] // InvalidTicket, InvalidCodeFormat, DeviceIdRequired, InvalidDeviceLabel, InvalidTimeZone
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // InvalidCode + attempts_left
     [ProducesResponseType(StatusCodes.Status409Conflict)] // IdentityInUse
     [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
@@ -523,13 +531,16 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [EndpointDescription("Step two of linking: checks the emailed code, connects the provider to the existing account and returns its session.")]
     [EndpointName("Auth_SocialLinkVerify")]
     [Tags("Auth/AccountLink")]
-    public async Task<IActionResult> SocialLinkVerify([FromBody] SocialLinkVerifyRequest req, CancellationToken ct)
+    public async Task<IActionResult> SocialLinkVerify(
+        [FromBody] SocialLinkVerifyRequest req, [FromServices] IValidator<VerifySocialLinkCommand> validator, CancellationToken ct)
     {
+        var command = new VerifySocialLinkCommand(req.Ticket, req.Code, req.DeviceId, req.DeviceLabel, req.TimeZone);
+        var validation = await validator.ValidateAsync(command, ct);
+        if (!validation.IsValid) return Invalid(validation);
         Result<AuthTokenResult> result;
         try
         {
-            result = await mediator.Send(
-                new VerifySocialLinkCommand(req.Ticket, req.Code, req.DeviceId, req.DeviceLabel, req.TimeZone), ct);
+            result = await mediator.Send(command, ct);
         }
         catch (SocialLinkCodeRejected ex)
         {
@@ -560,6 +571,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType<SocialSessionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SocialLinkValidationResponse>(StatusCodes.Status400BadRequest)] // InvalidTicket, DeviceIdRequired, InvalidDeviceLabel
     [ProducesResponseType(StatusCodes.Status404NotFound)] // SocialSignIn:Enabled is false
     [ProducesResponseType(StatusCodes.Status409Conflict)] // IdentityInUse
     [ProducesResponseType(StatusCodes.Status410Gone)] // LinkExpired
@@ -568,13 +580,17 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [EndpointDescription("The alternative to linking: creates a new, empty account for the held-back Apple/Google sign-in and returns its session.")]
     [EndpointName("Auth_SocialLinkSeparate")]
     [Tags("Auth/AccountLink")]
-    public async Task<IActionResult> SocialLinkSeparate([FromBody] SocialLinkSeparateRequest req, CancellationToken ct)
+    public async Task<IActionResult> SocialLinkSeparate(
+        [FromBody] SocialLinkSeparateRequest req, [FromServices] IValidator<CreateSeparateSocialAccountCommand> validator,
+        CancellationToken ct)
     {
+        var command = new CreateSeparateSocialAccountCommand(req.Ticket, req.DeviceId, req.DeviceLabel, SocialSignInEnabled);
+        var validation = await validator.ValidateAsync(command, ct);
+        if (!validation.IsValid) return Invalid(validation);
         Result<AuthTokenResult> result;
         try
         {
-            result = await mediator.Send(
-                new CreateSeparateSocialAccountCommand(req.Ticket, req.DeviceId, req.DeviceLabel, SocialSignInEnabled), ct);
+            result = await mediator.Send(command, ct);
         }
         catch (SocialSignInUnavailableException)
         {
@@ -594,6 +610,15 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
         "InvalidEmail" => BadRequest(new { error = new { code = error.Code } }),
         _ => Conflict(new { error = new { code = error.Code } }),
     };
+
+    // 400 in the controller's usual shape: error.code is the first failure's code, and
+    // error.fields lists every failure at once (field, code, message).
+    private BadRequestObjectResult Invalid(ValidationResult validation) =>
+        BadRequest(new SocialLinkValidationResponse(new SocialLinkValidationError(
+            validation.Errors[0].ErrorCode,
+            validation.Errors
+                .Select(e => new SocialLinkFieldError(JsonNamingPolicy.SnakeCaseLower.ConvertName(e.PropertyName), e.ErrorCode, e.ErrorMessage))
+                .ToList())));
 
     private static SocialSessionResponse Session(AuthTokenResult tokens) =>
         new(new SocialSessionTokens(tokens.AccessToken, tokens.RefreshToken, tokens.UserId, tokens.IsNewUser));
@@ -691,3 +716,16 @@ public sealed record SocialSessionResponse(SocialSessionTokens Data);
 /// <summary>The session for the linked (or new) account.</summary>
 /// <param name="IsNewUser">True after <c>separate</c>, which creates the account; false after a link.</param>
 public sealed record SocialSessionTokens(string AccessToken, string RefreshToken, Guid UserId, bool IsNewUser);
+
+/// <summary>400 from an account-link endpoint whose request is malformed.</summary>
+public sealed record SocialLinkValidationResponse(SocialLinkValidationError Error);
+
+/// <param name="Code">The first failure's code (<c>InvalidTicket</c>, <c>InvalidCodeFormat</c>, <c>InvalidEmail</c>,
+/// <c>DeviceIdRequired</c>, <c>InvalidDeviceLabel</c>, <c>InvalidLanguage</c>, <c>InvalidTimeZone</c>).</param>
+/// <param name="Fields">Every failure at once.</param>
+public sealed record SocialLinkValidationError(string Code, IReadOnlyList<SocialLinkFieldError> Fields);
+
+/// <param name="Field">The request field, snake_case (<c>ticket</c>, <c>code</c>, <c>device_label</c>).</param>
+/// <param name="Code">Machine-readable reason.</param>
+/// <param name="Message">Human-readable reason, English.</param>
+public sealed record SocialLinkFieldError(string Field, string Code, string Message);

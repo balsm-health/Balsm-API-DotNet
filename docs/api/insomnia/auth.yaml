@@ -513,7 +513,8 @@ collection:
       hidden_email ticket (the address the person says their account uses);
       when no account uses it nothing is sent and the answer is the same 200
       {"data":{"expires_in_seconds":540}}. 400 InvalidEmail (hidden ticket,
-      no or malformed email), 410 LinkExpired, 423 AccountLocked + Retry-After
+      no or malformed email; email at most 254 characters), 400 InvalidTicket
+      (empty or over 128 characters), 400 InvalidLanguage (over 64 characters), 410 LinkExpired, 423 AccountLocked + Retry-After
       (linking to that account paused 15 minutes after 3 wrong codes), 429
       RateLimitExceeded + Retry-After (one code per 30 s, five per ticket).
     meta:
@@ -538,13 +539,41 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/auth/social/link/code'
+    name: POST /auth/social/link/code (invalid)
+    description: >-
+      Negative case: an empty ticket and a malformed email. 400 {"error":{"code":"InvalidTicket","fields":[{"field":"ticket","code":"InvalidTicket","message":"ticket is required, at most 128 characters."},{"field":"email","code":"InvalidEmail","message":"email must be an address of at most 254 characters."}]}}. The code is error.fields[0].code; every failure is listed.
+    meta:
+      id: req_auth_link_code_invalid
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -950
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"\",\n  \"email\": \"not-an-address\",\n  \"language\": \"en\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
   - url: '{{ _.base_url }}/auth/social/link/verify'
     name: POST /auth/social/link/verify
     description: >-
       Checks the code, links the provider to the existing account and returns
       its session {"data":{"access_token","refresh_token","user_id","is_new_user":false}};
       the account is emailed a heads-up. 401 {"error":{"code":"InvalidCode","attempts_left":2}},
-      423 AccountLocked + Retry-After on the third wrong code, 409
+      423 AccountLocked + Retry-After on the third wrong code, 400
+      InvalidCodeFormat / InvalidTicket / DeviceIdRequired / InvalidDeviceLabel
+      (over 128) / InvalidTimeZone (over 64) without using a try, 409
       IdentityInUse, 410 LinkExpired. A different Google/Apple already on the
       account is replaced (provider_already_linked in the 409 offer).
     meta:
@@ -569,11 +598,38 @@ collection:
         send: true
         store: true
       rebuildPath: true
+  - url: '{{ _.base_url }}/auth/social/link/verify'
+    name: POST /auth/social/link/verify (invalid)
+    description: >-
+      Negative case: a code that is not 6 digits (after dropping spaces/dashes and reading Arabic-Indic digits), an empty device_id and a time_zone over 64 characters. 400 {"error":{"code":"InvalidCodeFormat","fields":[{"field":"code","code":"InvalidCodeFormat","message":"code must be the 6 digits from the email."},{"field":"device_id","code":"DeviceIdRequired","message":"device_id is required."},{"field":"time_zone","code":"InvalidTimeZone","message":"time_zone is at most 64 characters."}]}}. A malformed code does not use one of the ticket's tries.
+    meta:
+      id: req_auth_link_verify_invalid
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -850
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"code\": \"48291\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"device_label\": \"iPhone 15 (synthetic)\",\n  \"time_zone\": \"Africa/Cairo/Africa/Cairo/Africa/Cairo/Africa/Cairo/Africa/Cairo/X\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
   - url: '{{ _.base_url }}/auth/social/link/separate'
     name: POST /auth/social/link/separate
     description: >-
       Creates a new, empty account for the held-back sign-in instead and returns
-      its session (is_new_user true). The existing account is untouched. 404
+      its session (is_new_user true). The existing account is untouched. 400
+      InvalidTicket / DeviceIdRequired / InvalidDeviceLabel, 404
       while SocialSignIn:Enabled is false, 409 IdentityInUse, 410 LinkExpired.
     meta:
       id: req_auth_link_separate
@@ -589,6 +645,32 @@ collection:
     body:
       mimeType: application/json
       text: "{\n  \"ticket\": \"opaque-ticket-placeholder\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000010\",\n  \"device_label\": \"iPhone 15 (synthetic)\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/auth/social/link/separate'
+    name: POST /auth/social/link/separate (invalid)
+    description: >-
+      Negative case: an empty ticket and an empty device_id. 400 {"error":{"code":"InvalidTicket","fields":[{"field":"ticket","code":"InvalidTicket","message":"ticket is required, at most 128 characters."},{"field":"device_id","code":"DeviceIdRequired","message":"device_id is required."}]}}. device_label is at most 128 characters (InvalidDeviceLabel).
+    meta:
+      id: req_auth_link_separate_invalid
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -750
+    method: POST
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"ticket\": \"\",\n  \"device_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"device_label\": \"iPhone 15 (synthetic)\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true

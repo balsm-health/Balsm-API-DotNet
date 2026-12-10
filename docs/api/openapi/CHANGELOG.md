@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-10 — Auth: account-link requests validated up front (non-breaking: the endpoints are unreleased)
+
+`POST /auth/social/link/code`, `/verify` and `/separate` reject a malformed request with `400 {"error":{"code":"<first failure>","fields":[{"field","code","message"}]}}`, listing every failure at once: `InvalidTicket` (empty or over 128 characters), `InvalidCodeFormat` (not 6 digits once spaces/dashes are dropped and Arabic-Indic digits read as ASCII; does not use one of the ticket's tries), `InvalidEmail` (malformed or over 254 characters), `DeviceIdRequired`, `InvalidDeviceLabel` (over 128), `InvalidLanguage` (over 64), `InvalidTimeZone` (over 64). The existing `400 InvalidEmail` keeps its code ([#70](https://github.com/balsm-health/Balsm-API-DotNet/pull/70))
+
 ## 2026-12-10 — Auth: sign-in method changes are audited (non-breaking)
 
 No contract change. Linking Google/Apple at sign-in (automatic or with the emailed code), replacing an account's previous Google/Apple, creating a separate account from a held-back sign-in, pausing linking after three wrong codes, and connecting or disconnecting a sign-in method in settings each write a platform audit-log entry (`GET /audit`, module `Auth`, actions `SocialLink.*` / `Identity.Connected|Disconnected`) with the account id, provider, outcome and correlation id, never an address, name, code, ticket or provider subject ([#70](https://github.com/balsm-health/Balsm-API-DotNet/pull/70))
