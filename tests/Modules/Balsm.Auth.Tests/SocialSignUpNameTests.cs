@@ -205,11 +205,12 @@ public sealed class SocialSignUpNameTests : IDisposable
     private Task<AuthTokenResult> Separate(Task<AuthTokenResult> signIn) =>
         SocialLinkTestSupport.OrSeparateAsync(signIn, _db, new UserAccountProvisioner(_accountDb), _config);
 
-    private ExchangeAppleTokenHandler AppleHandler(AppleTokenPayload payload) => new(
+    private ExchangeAppleTokenHandler AppleHandler(
+        AppleTokenPayload payload, CapturingLinkMailer? mailer = null, RecordingAuditLogWriter? audit = null) => new(
         _db, new UserAccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload),
         new UnconfiguredAppleTokenClient(), new AppleRefreshTokenCipher(_config),
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
-        NullLogger<ExchangeAppleTokenHandler>.Instance);
+        mailer ?? new CapturingLinkMailer(), audit ?? new RecordingAuditLogWriter(), NullLogger<ExchangeAppleTokenHandler>.Instance);
 
     private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload) => new(
         _db, new UserAccountProvisioner(_accountDb), new FakeGoogleValidator(_config, payload),
