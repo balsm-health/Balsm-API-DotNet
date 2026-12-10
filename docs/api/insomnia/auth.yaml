@@ -384,11 +384,14 @@ collection:
       10 minutes per IP (429 RateLimitExceeded + Retry-After), counted even
       while disabled. A first sign-in whose verified email already signs in to
       a Balsm account: when Google manages the address (Gmail, or the address's
-      own Workspace domain) and the account has no other Google, Google is
+      own Workspace domain) or it is at a consumer mailbox provider (iCloud,
+      Outlook/Hotmail/Live/MSN, Yahoo, AOL, Proton; the fixed list in
+      ConsumerEmailDomains) and the account has no other Google, Google is
       linked to it and signed in (200, linked_existing true, heads-up email)
-      while SocialSignIn:AutoLinkGoogleManaged is true (the default; env
-      SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED); when false such a match gets the
-      409 below and the emailed code like any other address;
+      while SocialSignIn:AutoLinkVerifiedConsumerEmail is true (the default; env
+      SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL; the older
+      SocialSignIn:AutoLinkGoogleManaged still decides when it is unset); when
+      false such a match gets the 409 below and the emailed code like any other address;
       otherwise it creates nothing and returns 409
       {"error":{"code":"AccountLinkRequired","link":{...}}} with reason
       email_match; continue in the Account link folder.
@@ -428,11 +431,18 @@ collection:
       per IP (429 RateLimitExceeded + Retry-After), counted even while disabled.
       given_name / family_name are optional: the name Apple gives the app on the
       first authorization only, saved to the profile when this sign-in creates
-      the account (never over a name already set). A first sign-in whose email
-      already signs in to a Balsm account (reason email_match), or whose address
-      Apple hid (Hide My Email or none; reason hidden_email), creates nothing
-      and returns 409 {"error":{"code":"AccountLinkRequired","link":{...}}};
-      continue in the Account link folder.
+      the account or links to one that has no name yet (never over a name
+      already set). A first sign-in whose shared, verified email already signs
+      in to a Balsm account and is at a consumer mailbox provider (Gmail,
+      iCloud, Outlook/Hotmail/Live/MSN, Yahoo, AOL, Proton; the fixed list in
+      ConsumerEmailDomains) links Apple to that account when it has no other
+      Apple (200, is_new_user false, linked_existing true, heads-up email), while
+      SocialSignIn:AutoLinkVerifiedConsumerEmail is true (the default; env
+      SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL). Any other matching email (reason
+      email_match), or an address Apple hid (Hide My Email or none; reason
+      hidden_email), creates nothing and returns 409
+      {"error":{"code":"AccountLinkRequired","link":{...}}}; continue in the
+      Account link folder.
     meta:
       id: req_auth_apple
       created: 1735689600000

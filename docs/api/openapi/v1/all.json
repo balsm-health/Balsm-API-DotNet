@@ -1276,14 +1276,14 @@
             "type": "string"
           },
           "family_name": {
-            "description": "Apple only: family name from the first authorization; saved for a new account",
+            "description": "Apple only: family name from the first authorization; saved for a new account, or a linked account with no name yet",
             "type": [
               "null",
               "string"
             ]
           },
           "given_name": {
-            "description": "Apple only: given name from the first authorization; saved for a new account",
+            "description": "Apple only: given name from the first authorization; saved for a new account, or a linked account with no name yet",
             "type": [
               "null",
               "string"
