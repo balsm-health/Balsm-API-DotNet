@@ -350,6 +350,18 @@ public sealed class StableIdentityKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task GoogleSignIn_GmailMatchWithAutoLinkOff_HoldsBackForTheCode()
+    {
+        var emailUserId = await SeedEmailIdentityAsync("auto.off@gmail.com");
+
+        var act = () => GoogleHandler(new GoogleTokenPayload("g-link-off", "auto.off@gmail.com", true))
+            .Handle(GoogleCommand() with { AutoLinkGoogleManaged = false }, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AccountLinkRequiredException>()).Which.Offer.Reason.Should().Be(AccountLinkReasons.EmailMatch);
+        (await _db.UserIdentities.AsNoTracking().CountAsync(i => i.UserId == emailUserId)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task GoogleSignIn_WorkspaceAddressOfItsDomain_Links()
     {
         var emailUserId = await SeedEmailIdentityAsync("jane@clinic.example");

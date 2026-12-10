@@ -54,8 +54,9 @@ public sealed class ExchangeGoogleTokenHandler(
             {
                 // Google runs the mailbox (Gmail, or the address's own Workspace):
                 // its word is the mailbox owner's, who can already reset the
-                // password, so the account is linked and the owner told.
-                if (payload.EmailIsGoogleManaged
+                // password, so the account is linked and the owner told. Ops can
+                // switch this off (SocialSignIn:AutoLinkGoogleManaged); then it takes a code too.
+                if (cmd.AutoLinkGoogleManaged && payload.EmailIsGoogleManaged
                     && await LinkToExistingAsync(match, signUp, cmd, ct) is { } linked)
                     return linked;
 

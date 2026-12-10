@@ -10,7 +10,11 @@ no account can be matched. Instead of silently creating a second account:
   other Google: the exchange links Google to it at once (`SocialLinking`, under
   the identity lock), signs in (`linked_existing: true`) and emails a heads-up.
   Google's word on such an address is the mailbox owner's, who can already reset
-  the password from it, so this adds no new way in.
+  the password from it, so this adds no new way in. `SocialSignIn:AutoLinkGoogleManaged`
+  (default `true`; compose env `SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED`, a GitHub
+  variable in the deploy workflows) switches this off: the controller passes it
+  in `ExchangeGoogleTokenCommand`, and a Google-managed match then follows the
+  code flow below like any other address.
 - **Anything else** (another domain, Apple, or an account that already has a
   Google): the exchange creates nothing, stores a `social_link_ticket` and answers 409
 `AccountLinkRequired`. The person then links the provider to the existing
@@ -51,7 +55,7 @@ C4Dynamic
   System_Ext(mail, "Mailbox", "the existing account's email sign-in address")
 
   Rel(app, ctl, "1. POST /auth/google | /auth/apple (unknown sub)")
-  Rel(exchange, db, "2a. Google-managed match → insert Google identity on that account, session; heads-up email; 200 linked_existing")
+  Rel(exchange, db, "2a. Google-managed match, AutoLinkGoogleManaged on → insert Google identity on that account, session; heads-up email; 200 linked_existing")
   Rel(exchange, db, "2b. Other match, or Apple hid it → insert ticket (token hash, Apple refresh token, name)")
   Rel(ctl, app, "3. 409 AccountLinkRequired {ticket, reason, email, account_since, sign_in_methods, provider_already_linked}")
   Rel(app, ctl, "4. POST /auth/social/link/code {ticket, email?}")

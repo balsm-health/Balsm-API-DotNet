@@ -31,6 +31,14 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     /// </summary>
     private bool SocialSignInEnabled => configuration.GetValue("SocialSignIn:Enabled", false);
 
+    /// <summary>
+    /// Whether a first Google sign-in whose Gmail/Workspace address already signs in to
+    /// an account is linked to it without a code (default true, like Logto's automatic
+    /// account linking). Off: that match gets the 409 offer and the emailed code like any
+    /// other address.
+    /// </summary>
+    private bool AutoLinkGoogleManaged => configuration.GetValue("SocialSignIn:AutoLinkGoogleManaged", true);
+
     // POST /auth/otp/request  (T071)
     [HttpPost("otp/request")]
     [AllowAnonymous]
@@ -112,7 +120,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // invalid ID token
     [ProducesResponseType(StatusCodes.Status403Forbidden)] // CountryDenied
     [ProducesResponseType(StatusCodes.Status404NotFound)] // new account while SocialSignIn:Enabled is false, or Google not configured
-    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the verified email already has an account and Google does not manage it, or the account has another Google
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the verified email already has an account and Google does not manage it (or SocialSignIn:AutoLinkGoogleManaged is false), or the account has another Google
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     public async Task<IActionResult> Google([FromBody] OidcRequest req, CancellationToken ct)
     {
@@ -126,7 +134,8 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
             var result = await mediator.Send(
                 new ExchangeGoogleTokenCommand(
                     req.IdToken, req.DeviceId, req.DeviceLabel, req.CountryCode, AllowNewAccounts: SocialSignInEnabled,
-                    Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0], TimeZone: req.TimeZone), ct);
+                    Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0], TimeZone: req.TimeZone,
+                    AutoLinkGoogleManaged: AutoLinkGoogleManaged), ct);
             // linked_existing: Google was just linked to the account its Google-managed
             // address already signed in to; the app says "signed in to your existing account".
             return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser, linked_existing = result.LinkedExisting } });

@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-10 — Auth: `SocialSignIn:AutoLinkGoogleManaged` switch (non-breaking, config only)
+
+No contract change. With `SocialSignIn:AutoLinkGoogleManaged` (default `true`; env `SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED`) set to `false`, `POST /auth/google` no longer links a Gmail/Workspace match at once: it answers `409 AccountLinkRequired` (`reason: email_match`) and linking takes the emailed code, like any other address ([#70](https://github.com/balsm-health/Balsm-API-DotNet/pull/70))
+
 ## 2026-12-10 — Auth: account-link requests validated up front (non-breaking: the endpoints are unreleased)
 
 `POST /auth/social/link/code`, `/verify` and `/separate` reject a malformed request with `400 {"error":{"code":"<first failure>","fields":[{"field","code","message"}]}}`, listing every failure at once: `InvalidTicket` (empty or over 128 characters), `InvalidCodeFormat` (not 6 digits once spaces/dashes are dropped and Arabic-Indic digits read as ASCII; does not use one of the ticket's tries), `InvalidEmail` (malformed or over 254 characters), `DeviceIdRequired`, `InvalidDeviceLabel` (over 128), `InvalidLanguage` (over 64), `InvalidTimeZone` (over 64). The existing `400 InvalidEmail` keeps its code ([#70](https://github.com/balsm-health/Balsm-API-DotNet/pull/70))

@@ -385,7 +385,10 @@ collection:
       while disabled. A first sign-in whose verified email already signs in to
       a Balsm account: when Google manages the address (Gmail, or the address's
       own Workspace domain) and the account has no other Google, Google is
-      linked to it and signed in (200, linked_existing true, heads-up email);
+      linked to it and signed in (200, linked_existing true, heads-up email)
+      while SocialSignIn:AutoLinkGoogleManaged is true (the default; env
+      SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED); when false such a match gets the
+      409 below and the emailed code like any other address;
       otherwise it creates nothing and returns 409
       {"error":{"code":"AccountLinkRequired","link":{...}}} with reason
       email_match; continue in the Account link folder.

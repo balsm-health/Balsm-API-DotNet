@@ -39,7 +39,7 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
     private const string RawNonce = "link-nonce";
 
     private WebApplicationFactory<Program> Host(
-        CapturingLinkMailer mailer, bool enabled = true, RecordingAuditLogWriter? audit = null) =>
+        CapturingLinkMailer mailer, bool enabled = true, RecordingAuditLogWriter? audit = null, bool? autoLink = null) =>
         factory.WithWebHostBuilder(b =>
         {
             var settings = new Dictionary<string, string?>
@@ -48,6 +48,7 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
                 ["Google:ClientId"] = "test.apps.googleusercontent.com",
                 ["Apple:ClientId"] = "app.balsm.test",
             };
+            if (autoLink is { } on) settings["SocialSignIn:AutoLinkGoogleManaged"] = on ? "true" : "false";
             foreach (var (key, value) in settings) b.UseSetting(key, value);
             b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
             b.ConfigureTestServices(services =>
@@ -185,6 +186,31 @@ public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factor
         (await IdentitiesAsync(host)).Single(i => i.ProviderSubject == sub).UserId.Should().Be(userId);
         mailer.Notices.Should().ContainSingle().Which.Should().Be((email, "google"));
         mailer.Codes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task PostGoogle_GmailHasAccount_AutoLinkSwitchDecides(bool autoLink, HttpStatusCode expected)
+    {
+        var mailer = new CapturingLinkMailer();
+        using var host = Host(mailer, autoLink: autoLink);
+        var local = Unique("sw").Replace("-", "");
+        var userId = await SeedAccountAsync(host, $"{local}@gmail.com");
+
+        var response = await GoogleAsync(host, Unique("g"), $"{local}@gmail.com");
+
+        response.StatusCode.Should().Be(expected);
+        if (autoLink)
+        {
+            var data = await DataAsync(response);
+            (data.GetProperty("user_id").GetGuid(), data.GetProperty("linked_existing").GetBoolean()).Should().Be((userId, true));
+        }
+        else
+        {
+            (await LinkOfferAsync(response)).GetProperty("reason").GetString().Should().Be("email_match");
+            mailer.Notices.Should().BeEmpty();
+        }
     }
 
     [Fact]

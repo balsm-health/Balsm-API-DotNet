@@ -62,6 +62,9 @@ services:
       # (TeamId/KeyId/PrivateKey) exchanges and revokes Apple refresh tokens;
       # PrivateKey is the .p8 body on one line (PEM header/footer optional).
       SocialSignIn__Enabled: ${SOCIAL_SIGN_IN_ENABLED:-false}
+      # Link a first Google sign-in to the account its Gmail/Workspace address already
+      # signs in to, without a code (false: such a match takes the emailed code too).
+      SocialSignIn__AutoLinkGoogleManaged: ${SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED:-true}
       # Dev/staging only: lets a user erase their account now (POST /deletion/immediate). Never set in production.
       Deletion__AllowImmediate: ${DELETION_ALLOW_IMMEDIATE:-false}
       # Production: a deletion request starts the grace period only after the emailed link is confirmed.
