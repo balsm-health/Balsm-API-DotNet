@@ -76,7 +76,7 @@ export function ModePage({ mode, status, network, onMode, dir = 'ltr' }: ModePag
   const isAr = dir === 'rtl';
   const [pending, setPending] = useState<DeployMode | null>(null);
 
-  const httpPort = status?.httpPort ?? 5050;
+  const httpPort = status?.httpPort ?? 5060;
   const httpsPort = status?.httpsPort ?? httpPort + 1;
   const host = network?.mdnsHostname ?? network?.hostname ?? '—';
   const httpsUrl = `https://${network?.mdnsHostname ?? network?.hostname ?? 'balsm.local'}:${httpsPort}`;

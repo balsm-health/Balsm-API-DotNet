@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
@@ -29,6 +32,13 @@ public class LiteWebAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected virtual IReadOnlyDictionary<string, string> AdditionalSettings { get; } =
         new Dictionary<string, string>();
 
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        TestIsolationGuard.Assert(host.Services.GetRequiredService<IConfiguration>());
+        return host;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // UseSetting, not ConfigureAppConfiguration: with top-level Program the
@@ -52,6 +62,7 @@ public class LiteWebAppFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Recovery:Secret"] = "test-recovery-secret",
             ["Resend:ApiKey"] = "",
             ["Sentry:Dsn"] = "",
+            ["Redis:ConnectionString"] = "",
             // ~19k rows the health probes do not read.
             ["CareDirectory:ImportOnStartup"] = "false",
         }.Concat(AdditionalSettings))

@@ -4,6 +4,9 @@ services:
   balsm-postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Production uses a private IP routed through NetBird; default to localhost.
+    ports:
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -35,7 +38,7 @@ services:
       # Production, the safe default (DevOtpCodePolicy fails closed on it).
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       DeploymentMode: Cloud
-      # Hard kill switch for the admin portal (:5051 / Supervisor / admin SPA +
+      # Hard kill switch for the admin portal (:5061 / Supervisor / admin SPA +
       # auth) — never exposed on cloud, independent of DeploymentMode.
       AdminPortal__Enabled: "false"
       PORT: ${APP_PORT:-8080}
@@ -55,6 +58,25 @@ services:
       Recovery__Secret: ${RECOVERY_SECRET}
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
       Apple__ClientId: ${APPLE_CLIENT_ID:-}
+      # Sign in with Apple/Google: off unless the deploy sets it. The Apple key
+      # (TeamId/KeyId/PrivateKey) exchanges and revokes Apple refresh tokens;
+      # PrivateKey is the .p8 body on one line (PEM header/footer optional).
+      SocialSignIn__Enabled: ${SOCIAL_SIGN_IN_ENABLED:-false}
+      # Link a first Google sign-in to the account its Gmail/Workspace address already
+      # signs in to, without a code (false: such a match takes the emailed code too).
+      SocialSignIn__AutoLinkGoogleManaged: ${SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED:-true}
+      # Dev/staging only: lets a user erase their account now (POST /deletion/immediate). Never set in production.
+      Deletion__AllowImmediate: ${DELETION_ALLOW_IMMEDIATE:-false}
+      # Production: a deletion request starts the grace period only after the emailed link is confirmed.
+      Deletion__ConfirmByEmail: ${DELETION_CONFIRM_BY_EMAIL:-false}
+      # How long a confirmed deletion can be cancelled, and the UTC cron of the
+      # purge that erases accounts once it ends. Unset = 7 days, nightly.
+      # Production refuses to boot with a grace period under 7 days.
+      Deletion__GracePeriod: ${DELETION_GRACE_PERIOD:-7.00:00:00}
+      Deletion__PurgeCron: ${DELETION_PURGE_CRON:-0 4 * * *}
+      Apple__TeamId: ${APPLE_TEAM_ID:-}
+      Apple__KeyId: ${APPLE_KEY_ID:-}
+      Apple__PrivateKey: ${APPLE_PRIVATE_KEY:-}
       Resend__ApiKey: ${RESEND_API_KEY:-}
       Resend__From: ${RESEND_FROM:-Balsm <noreply@balsm.health>}
       # Magic sign-in link: the emailed https link (LinkBaseUrl/auth/otp/link)

@@ -30,13 +30,22 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         return (code, codeHash, linkToken, linkTokenHash, DateTime.UtcNow.AddMinutes(ExpiryMinutes));
     }
 
-    // Constant-time comparison to prevent timing attacks
+    // Constant-time comparison to prevent timing attacks. The submitted code
+    // is read as typed or pasted from the email ("482 913"); see OtpCode.
     public bool Verify(string submittedCode, string storedHash)
     {
-        var submittedHash = ComputeHash(submittedCode);
+        var submittedHash = ComputeHash(OtpCode.Normalize(submittedCode));
         return CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(submittedHash),
             Encoding.UTF8.GetBytes(storedHash));
+    }
+
+    // A random URL-safe token and its HMAC hash, for a bearer token the app
+    // holds (the account-link ticket). Only the hash is ever persisted.
+    public (string token, string tokenHash) GenerateToken()
+    {
+        var token = Base64UrlEncode(RandomNumberGenerator.GetBytes(LinkTokenBytes));
+        return (token, ComputeHash(token));
     }
 
     // Hashes a raw magic-link token so callers can compare it to the stored
@@ -44,10 +53,21 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
     public string HashToken(string token) => ComputeHash(token);
 
     public async Task<OtpDelivery> SendAsync(
-        string email, string code, string linkUrl, string language, OtpEmailKind kind, CancellationToken ct)
+        string email, string code, string linkUrl, string language, OtpEmailKind kind, CancellationToken ct,
+        string? provider = null)
     {
         if (string.IsNullOrWhiteSpace(_resendApiKey))
         {
+            if (kind == OtpEmailKind.DeletionReauth)
+            {
+                // This code guards account deletion: it never reaches a log,
+                // not even in dev (use Otp:DevCode there instead).
+                // Reported as sent, like the dev-code branch below: there is
+                // no provider to fail or refuse it.
+                logger.LogWarning("Resend not configured — deletion re-authentication code not sent");
+                return OtpDelivery.Sent;
+            }
+
             // Dev/test only: no email provider configured, so surface the code
             // in logs to keep the OTP flow usable end-to-end. In production the
             // Resend key is set and this branch never runs. Logs the code only —
@@ -66,16 +86,69 @@ public sealed class OtpService(IConfiguration configuration, ILogger<OtpService>
         if (File.Exists(layoutPath))
         {
             var layout = await File.ReadAllTextAsync(layoutPath, ct);
-            message = OtpEmail.Render(layout, kind, lang, code, linkUrl, ExpiryMinutes, DateTime.UtcNow.Year);
+            message = OtpEmail.Render(layout, kind, lang, code, linkUrl, ExpiryMinutes, DateTime.UtcNow.Year, provider);
             if (File.Exists(logoPath)) logo = await File.ReadAllBytesAsync(logoPath, ct);
         }
         else
         {
             logger.LogError("OTP email layout missing for {Language}; sending the plain fallback", lang);
-            message = OtpEmail.RenderPlain(kind, lang, code, linkUrl, ExpiryMinutes);
+            message = OtpEmail.RenderPlain(kind, lang, code, linkUrl, ExpiryMinutes, provider);
         }
 
         return await SendViaResendAsync(email, message.Subject, message.Html, logo, ct);
+    }
+
+    /// <summary>
+    /// Emails the account-deletion confirmation link (with its cancel link) in
+    /// English or Arabic. Without a Resend key the email is not sent (logged
+    /// without the links or address).
+    /// </summary>
+    public async Task SendDeletionConfirmationAsync(
+        string email, string confirmUrl, string cancelUrl, string language, TimeSpan gracePeriod, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_resendApiKey))
+        {
+            logger.LogWarning("Resend not configured — deletion confirmation email not sent");
+            return;
+        }
+
+        var message = DeletionEmail.Render(language, confirmUrl, cancelUrl, gracePeriod);
+        await SendViaResendAsync(email, message.Subject, message.Html, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Tells an account that an Apple or Google account was linked to it at
+    /// sign-in, or replaced a different one (<see cref="ProviderLinkedEmail"/>,
+    /// layout <c>Templates/account-notice/{lang}.html</c>). Without a Resend key
+    /// the email is not sent (logged without the address).
+    /// </summary>
+    public async Task SendProviderLinkedAsync(
+        string email, string provider, string? language, string? deviceLabel, bool replaced, CancellationToken ct,
+        string? timeZone = null)
+    {
+        if (string.IsNullOrWhiteSpace(_resendApiKey))
+        {
+            logger.LogWarning("Resend not configured — provider-linked notice not sent");
+            return;
+        }
+
+        var lang = OtpEmail.LanguageFor(language ?? "en");
+        var layoutPath = Path.Combine(AppContext.BaseDirectory, "Templates", "account-notice", $"{lang}.html");
+        var logoPath = Path.Combine(AppContext.BaseDirectory, "Templates", "auth-otp", "logo.png");
+        string? layout = null;
+        byte[]? logo = null;
+        if (File.Exists(layoutPath))
+        {
+            layout = await File.ReadAllTextAsync(layoutPath, ct).ConfigureAwait(false);
+            if (File.Exists(logoPath)) logo = await File.ReadAllBytesAsync(logoPath, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            logger.LogError("Account-notice email layout missing for {Language}; sending the plain fallback", lang);
+        }
+
+        var message = ProviderLinkedEmail.Render(layout, lang, provider, deviceLabel, DateTime.UtcNow, replaced, timeZone);
+        await SendViaResendAsync(email, message.Subject, message.Html, logo, ct).ConfigureAwait(false);
     }
 
     private async Task<OtpDelivery> SendViaResendAsync(string to, string subject, string html, byte[]? logo, CancellationToken ct)

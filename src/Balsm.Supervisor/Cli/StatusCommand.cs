@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Cli;
 
@@ -10,7 +11,7 @@ namespace Balsm.Supervisor.Cli;
 /// </summary>
 internal static class StatusCommand
 {
-    private const int DefaultHttpPort = 5050;
+    private const int DefaultHttpPort = ServerPorts.Standalone;
 
     public static async Task<int> RunAsync(bool json)
     {

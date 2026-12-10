@@ -165,13 +165,13 @@ public sealed class GetSelfHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Handle_AccountNotFound_ThrowsInvalidOperation()
+    public async Task Handle_AccountNotFound_ThrowsUnauthorized()
     {
         var handler = new GetSelfHandler(_database.Db, _encryption);
 
         var act = () => handler.Handle(new GetSelfQuery(AccountTestDatabase.MissingUserId), CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Account not found");
+        await act.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("Account not found");
     }
 
     public void Dispose() => _database.Dispose();

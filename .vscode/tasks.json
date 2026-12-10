@@ -69,7 +69,7 @@
       "options": { "cwd": "${workspaceFolder}/admin-ui" },
       "isBackground": true,
       "problemMatcher": [],
-      "detail": "Vite dev server with HMR (proxies API to localhost:5050)"
+      "detail": "Vite dev server with HMR (proxies API to localhost:5060)"
     },
     {
       "label": "run-api",
@@ -89,14 +89,14 @@
       "type": "shell",
       "command": "bash scripts/kill-server.sh",
       "problemMatcher": [],
-      "detail": "Stop any running Balsm.API instance (frees ports 5050/5051)"
+      "detail": "Stop any running Balsm.API instance (frees ports 5050/5051/5060/5061)"
     },
     {
       "label": "port-forward: up",
       "type": "shell",
       "command": "sudo bash scripts/setup-local-ports.sh up",
       "problemMatcher": [],
-      "detail": "Redirect :80->:5050 and :443->:5051 so the URL needs no port (sudo)"
+      "detail": "Redirect :80->:5060 and :443->:5061 so the URL needs no port (sudo)"
     },
     {
       "label": "port-forward: down",

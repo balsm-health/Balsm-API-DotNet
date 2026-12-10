@@ -11,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
+using System.Globalization;
 
 namespace Balsm.Supervisor.Services;
 
@@ -161,15 +163,15 @@ public sealed class MdnsService : BackgroundService
             var serviceProfile = new ServiceProfile(
                 instanceName,
                 "_http._tcp",
-                5050);
+                ServerPorts.Standalone);
             serviceProfile.AddProperty("v", "1");
             serviceProfile.AddProperty("srv_id", _options.ServerId ?? string.Empty);
             serviceProfile.AddProperty("app_ver", appVer);
             serviceProfile.AddProperty("mode", mode);
             serviceProfile.AddProperty("ws_name", Uri.EscapeDataString(wsName));
             serviceProfile.AddProperty("wizard", wizardFlag);
-            serviceProfile.AddProperty("http_port", "5050");
-            serviceProfile.AddProperty("https_port", "5051");
+            serviceProfile.AddProperty("http_port", ServerPorts.Standalone.ToString(CultureInfo.InvariantCulture));
+            serviceProfile.AddProperty("https_port", ServerPorts.StandaloneHttps.ToString(CultureInfo.InvariantCulture));
             serviceProfile.AddProperty("cert_sha256", certSha256);
             _serviceDiscovery.Advertise(serviceProfile);
 

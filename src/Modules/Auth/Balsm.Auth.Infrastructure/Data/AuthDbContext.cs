@@ -13,6 +13,8 @@ public sealed class AuthDbContext(
     public DbSet<UserRefreshToken> UserRefreshTokens { get; set; } = null!;
     public DbSet<AccountLockout> AccountLockouts { get; set; } = null!;
     public DbSet<OtpChallenge> OtpChallenges { get; set; } = null!;
+    public DbSet<ReauthChallenge> ReauthChallenges { get; set; } = null!;
+    public DbSet<SocialLinkTicket> SocialLinkTickets { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -161,14 +161,14 @@ public class AdminFederationControllerTests
             ServerName = "Remote",
             ApiKey = Convert.ToBase64String(new byte[32])
         }));
-        var sut = CreateSut(handler, host: "balsm.local", port: 5050);
+        var sut = CreateSut(handler, host: "balsm.local", port: 5060);
 
         await sut.InitiatePairing(new InitiatePairingRequest { ServerUrl = "http://localhost:6060", Code = "ABC234" });
 
         var sent = JsonSerializer.Deserialize<PairRequest>(
             handler.Bodies.Single()!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         sent.Should().Match<PairRequest>(r =>
-            r.Code == "ABC234" && r.ServerId == "local-server" && r.ServerUrl == "http://balsm.local:5050");
+            r.Code == "ABC234" && r.ServerId == "local-server" && r.ServerUrl == "http://balsm.local:5060");
     }
 
     [Fact]

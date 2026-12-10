@@ -57,9 +57,10 @@ MapFallbackToFile("/admin/...")
 ## 4. Deployment Modes
 
 - **Standalone** (`DeploymentMode=Standalone`, default `appsettings.json`) — single-file binary for on-prem/desktop:
-  - Kestrel binds HTTP `0.0.0.0:5050` + HTTPS `:5051` (self-signed cert via `CertificateService`).
+  - Kestrel binds HTTP `0.0.0.0:5060` + HTTPS `:5061` (self-signed cert via `CertificateService`).
   - Supervisor module loaded, mDNS broadcast on `balsm.local`, admin SPA served from `wwwroot/admin`, GitHub self-update via `Supervisor:GitHubRepository`.
 - **Cloud / hosted** — `DeploymentMode != Standalone`:
+  - Local runs bind `0.0.0.0:5050` unless `Server:Urls` is set; deployed Cloud sets `Server__Urls` (docker-compose).
   - Supervisor module excluded.
   - HTTPS redirect enabled.
   - Admin SPA not served.
