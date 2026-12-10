@@ -14,7 +14,7 @@ internal static class SignInMethodAudit
 {
     public const string Module = "Auth";
 
-    /// <summary>Google linked at sign-in because Google manages the matched address.</summary>
+    /// <summary>Apple/Google linked at sign-in without a code: the verified address is Google-managed or at a consumer mailbox provider.</summary>
     public const string AutoLinked = "SocialLink.AutoLinked";
 
     /// <summary>Apple/Google linked to an existing account with the emailed code.</summary>

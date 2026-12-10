@@ -85,6 +85,26 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Handle_AutoLinkedToExistingAccount_StoresRefreshTokenAndSeedsNameOnce()
+    {
+        var account = UserAccount.Create(countryCode: "EG", preferredLanguage: "en");
+        _accountDb.UserAccounts.Add(account);
+        await _accountDb.SaveChangesAsync();
+        _db.UserIdentities.Add(Balsm.Auth.Domain.Entities.UserIdentity.CreateEmail(account.Id, "me@icloud.com"));
+        await _db.SaveChangesAsync();
+        var client = new FakeAppleTokenClient(configured: true, result: "r-link");
+
+        var result = await Handler(Payload("a-sub-link"), client)
+            .Handle(Command(code: "code-link") with { GivenName = "Jane", FamilyName = "Doe" }, CancellationToken.None);
+
+        (result.UserId, result.LinkedExisting).Should().Be((account.Id, true));
+        var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
+        _cipher.Decrypt(apple.AppleRefreshTokenCiphertext!).Should().Be("r-link");
+        var named = await _accountDb.UserAccounts.AsNoTracking().SingleAsync(a => a.Id == account.Id);
+        (named.FirstName, named.LastName).Should().Be(("Jane", "Doe"));
+    }
+
+    [Fact]
     public async Task Handle_RepeatSignInWithNewCode_ReplacesStoredToken()
     {
         await Handler(Payload("a-sub-1"), new FakeAppleTokenClient(true, "r-1"))
@@ -388,13 +408,15 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     private Task<AuthTokenResult> Separate(Task<AuthTokenResult> signIn) =>
         SocialLinkTestSupport.OrSeparateAsync(signIn, _db, new AccountProvisioner(_accountDb), _config);
 
-    private ExchangeAppleTokenHandler Handler(AppleTokenPayload payload, AppleTokenClient client) =>
-        Handler(new FakeAppleValidator(_config, payload), client);
+    private ExchangeAppleTokenHandler Handler(
+        AppleTokenPayload payload, AppleTokenClient client, CapturingLinkMailer? mailer = null, RecordingAuditLogWriter? audit = null) =>
+        Handler(new FakeAppleValidator(_config, payload), client, mailer, audit);
 
-    private ExchangeAppleTokenHandler Handler(AppleOidcValidator validator, AppleTokenClient client) => new(
+    private ExchangeAppleTokenHandler Handler(
+        AppleOidcValidator validator, AppleTokenClient client, CapturingLinkMailer? mailer = null, RecordingAuditLogWriter? audit = null) => new(
         _db, new AccountProvisioner(_accountDb), validator, client, _cipher,
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
-        NullLogger<ExchangeAppleTokenHandler>.Instance);
+        mailer ?? new CapturingLinkMailer(), audit ?? new RecordingAuditLogWriter(), NullLogger<ExchangeAppleTokenHandler>.Instance);
 
     private sealed class FakeAppleTokenClient(bool configured, string? result, bool throws = false, string? idToken = null)
         : AppleTokenClient(null!, new ConfigurationBuilder().Build(), NullLogger<AppleTokenClient>.Instance)

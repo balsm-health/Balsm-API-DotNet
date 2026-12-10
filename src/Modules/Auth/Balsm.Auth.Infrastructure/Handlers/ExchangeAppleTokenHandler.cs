@@ -1,7 +1,10 @@
 using Balsm.Auth.Application.Commands;
 using Balsm.SharedKernel.Contracts;
+using Balsm.Auth.Domain.ValueObjects;
 using Balsm.Auth.Infrastructure.Data;
+using Balsm.Auth.Infrastructure.Services;
 using Balsm.Geofence.Domain;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using Balsm.Infrastructure.Encryption;
 using MediatR;
@@ -19,6 +22,8 @@ public sealed class ExchangeAppleTokenHandler(
     IGeofenceService geofence,
     JwtService jwt,
     OtpService otp,
+    ISocialLinkMailer mailer,
+    IAuditLogWriter audit,
     ILogger<ExchangeAppleTokenHandler> logger) : IRequestHandler<ExchangeAppleTokenCommand, AuthTokenResult>
 {
     private const string Provider = "apple";
@@ -104,12 +109,27 @@ public sealed class ExchangeAppleTokenHandler(
             cmd.GivenName, cmd.FamilyName, appleToken);
 
         // Hide My Email (or no address at all) can match no account, so the
-        // person is asked whether they already have one. A shared address that
-        // signs in to an account is offered for linking.
+        // person is asked whether they already have one.
         if (SocialLinkTickets.IsHiddenAppleEmail(email, isPrivate))
             throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, null, ct));
         if (await SocialLinkTickets.FindEmailIdentityAsync(authDb, email!, ct) is { } match)
+        {
+            // A shared address Apple verified, at a consumer provider that never hands
+            // its domain to a customer (iCloud, Gmail, Outlook…): it is the mailbox
+            // owner's, who can already reset the password, so the account is linked
+            // and the owner told. Ops can switch this off
+            // (SocialSignIn:AutoLinkVerifiedConsumerEmail); then it takes a code too.
+            if (cmd.AutoLinkVerifiedConsumerEmail
+                && SocialAutoLinkRule.Allows(email, verified, isPrivate, providerManagesMailbox: false)
+                && await SocialAutoLink.LinkToExistingAsync(
+                    new(authDb, accountProvisioner, jwt, mailer, audit, logger), match, signUp,
+                    new(cmd.DeviceId, cmd.Language, cmd.DeviceLabel, cmd.TimeZone), ct) is { } linked)
+                return linked;
+
+            // A custom domain, or an account that has another Apple: the person
+            // chooses, and linking takes a code (SocialLinkHandler).
             throw new AccountLinkRequiredException(await SocialLinkTickets.HoldAsync(authDb, otp, signUp, match, ct));
+        }
 
         return await SocialSignUp.CreateAndSignInAsync(authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct);
     }

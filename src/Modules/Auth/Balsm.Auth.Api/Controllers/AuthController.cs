@@ -32,12 +32,17 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     private bool SocialSignInEnabled => configuration.GetValue("SocialSignIn:Enabled", false);
 
     /// <summary>
-    /// Whether a first Google sign-in whose Gmail/Workspace address already signs in to
-    /// an account is linked to it without a code (default true, like Logto's automatic
-    /// account linking). Off: that match gets the 409 offer and the emailed code like any
-    /// other address.
+    /// Whether a first Google/Apple sign-in whose provider-verified address already signs
+    /// in to an account is linked to it without a code, when the address is Google-managed
+    /// (Google only) or at a consumer mailbox provider (<c>ConsumerEmailDomains</c>) and not
+    /// an Apple relay (default true, like Logto's automatic account linking). Off: that
+    /// match gets the 409 offer and the emailed code like any other address.
+    /// <c>SocialSignIn:AutoLinkVerifiedConsumerEmail</c>; when unset, the older
+    /// <c>SocialSignIn:AutoLinkGoogleManaged</c> still decides.
     /// </summary>
-    private bool AutoLinkGoogleManaged => configuration.GetValue("SocialSignIn:AutoLinkGoogleManaged", true);
+    private bool AutoLinkVerifiedConsumerEmail =>
+        configuration.GetValue<bool?>("SocialSignIn:AutoLinkVerifiedConsumerEmail")
+        ?? configuration.GetValue("SocialSignIn:AutoLinkGoogleManaged", true);
 
     // POST /auth/otp/request  (T071)
     [HttpPost("otp/request")]
@@ -120,7 +125,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // invalid ID token
     [ProducesResponseType(StatusCodes.Status403Forbidden)] // CountryDenied
     [ProducesResponseType(StatusCodes.Status404NotFound)] // new account while SocialSignIn:Enabled is false, or Google not configured
-    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the verified email already has an account and Google does not manage it (or SocialSignIn:AutoLinkGoogleManaged is false), or the account has another Google
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the verified email already has an account and is neither Google-managed nor at a consumer mailbox provider (or SocialSignIn:AutoLinkVerifiedConsumerEmail is false), or the account has another Google
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     public async Task<IActionResult> Google([FromBody] OidcRequest req, CancellationToken ct)
     {
@@ -135,8 +140,8 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
                 new ExchangeGoogleTokenCommand(
                     req.IdToken, req.DeviceId, req.DeviceLabel, req.CountryCode, AllowNewAccounts: SocialSignInEnabled,
                     Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0], TimeZone: req.TimeZone,
-                    AutoLinkGoogleManaged: AutoLinkGoogleManaged), ct);
-            // linked_existing: Google was just linked to the account its Google-managed
+                    AutoLinkVerifiedConsumerEmail: AutoLinkVerifiedConsumerEmail), ct);
+            // linked_existing: Google was just linked to the account its verified
             // address already signed in to; the app says "signed in to your existing account".
             return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser, linked_existing = result.LinkedExisting } });
         }
@@ -164,7 +169,7 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
     [ProducesResponseType(StatusCodes.Status401Unauthorized)] // invalid ID token, missing or mismatched nonce
     [ProducesResponseType(StatusCodes.Status403Forbidden)] // CountryDenied
     [ProducesResponseType(StatusCodes.Status404NotFound)] // new account while SocialSignIn:Enabled is false, or Apple not configured
-    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the email already has an account, or Apple hid it
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // AccountLinkRequired: the email already has an account and is not at a consumer mailbox provider (or SocialSignIn:AutoLinkVerifiedConsumerEmail is false), the account has another Apple, or Apple hid the email
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)] // RateLimitExceeded, Retry-After header
     public async Task<IActionResult> Apple([FromBody] OidcRequest req, CancellationToken ct)
     {
@@ -178,8 +183,12 @@ public sealed class AuthController(IMediator mediator, IConfiguration configurat
             var result = await mediator.Send(
                 new ExchangeAppleTokenCommand(
                     req.IdToken, req.DeviceId, req.DeviceLabel, req.CountryCode, req.AuthorizationCode, req.Nonce,
-                    AllowNewAccounts: SocialSignInEnabled, GivenName: req.GivenName, FamilyName: req.FamilyName), ct);
-            return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser } });
+                    AllowNewAccounts: SocialSignInEnabled, GivenName: req.GivenName, FamilyName: req.FamilyName,
+                    Language: Request.Headers.AcceptLanguage.ToString().Split(',')[0], TimeZone: req.TimeZone,
+                    AutoLinkVerifiedConsumerEmail: AutoLinkVerifiedConsumerEmail), ct);
+            // linked_existing: Apple was just linked to the account its shared, verified
+            // consumer address already signed in to, as for Google.
+            return Ok(new { data = new { access_token = result.AccessToken, refresh_token = result.RefreshToken, user_id = result.UserId, is_new_user = result.IsNewUser, linked_existing = result.LinkedExisting } });
         }
         catch (GeofenceDeniedException)
         {
@@ -659,7 +668,8 @@ public sealed record RequestOtpRequest(
 /// CountryCodeRequired check (400) instead of MVC's generic implicit-required 400.
 /// Apple only: <c>GivenName</c> / <c>FamilyName</c> are the name Apple gives the app on
 /// the first authorization (it is not in the ID token); saved to the profile when the
-/// sign-in creates the account. Google's name comes from its ID token instead.
+/// sign-in creates the account, or links to an existing account that has no name yet.
+/// Google's name comes from its ID token instead.
 /// </summary>
 public sealed record OidcRequest(
     string IdToken,
@@ -668,9 +678,9 @@ public sealed record OidcRequest(
     string? CountryCode = null,
     string? AuthorizationCode = null,
     string? Nonce = null,
-    [property: Description("Apple only: given name from the first authorization; saved for a new account")]
+    [property: Description("Apple only: given name from the first authorization; saved for a new account, or a linked account with no name yet")]
     string? GivenName = null,
-    [property: Description("Apple only: family name from the first authorization; saved for a new account")]
+    [property: Description("Apple only: family name from the first authorization; saved for a new account, or a linked account with no name yet")]
     string? FamilyName = null,
     [property: Description("The device's IANA time zone (e.g. Africa/Cairo); the time shown in a provider-linked email")]
     string? TimeZone = null);
