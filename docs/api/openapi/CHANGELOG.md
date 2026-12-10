@@ -4,6 +4,10 @@ Contract changes to the published OpenAPI documents (`docs/api/openapi/v1/`).
 Newest first. Breaking entries carry `x-balsm-breaking: true` on the operation
 and a migration note.
 
+## 2026-12-10 — Auth: sign-in method changes are audited (non-breaking)
+
+No contract change. Linking Google/Apple at sign-in (automatic or with the emailed code), replacing an account's previous Google/Apple, creating a separate account from a held-back sign-in, pausing linking after three wrong codes, and connecting or disconnecting a sign-in method in settings each write a platform audit-log entry (`GET /audit`, module `Auth`, actions `SocialLink.*` / `Identity.Connected|Disconnected`) with the account id, provider, outcome and correlation id, never an address, name, code, ticket or provider subject ([#70](https://github.com/balsm-health/Balsm-API-DotNet/pull/70))
+
 ## 2026-12-09 — Auth: `time_zone` for the provider-linked email (non-breaking, additive)
 
 `POST /auth/google`, `POST /auth/apple` and `POST /auth/social/link/verify` accept an optional `time_zone` (the device's IANA zone, e.g. `Africa/Cairo`). The "Google/Apple was linked" and "Your Google sign-in changed" security emails show the time in that zone; without one, or with an unknown one, they show UTC and say so ([#56](https://github.com/balsm-health/Balsm-API-DotNet/pull/56))

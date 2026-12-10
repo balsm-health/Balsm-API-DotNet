@@ -8,6 +8,7 @@ using Balsm.Account.Infrastructure.Data;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Auth.Infrastructure.Services;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -32,12 +33,13 @@ namespace Balsm.API.IntegrationTests;
 /// (fresh rate-limit counters). The fake validators read the ID token as
 /// <c>sub|email</c> (Google, verified) or <c>sub|email|private</c> (Apple).
 /// </summary>
-public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
+public sealed partial class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
     : IClassFixture<LiteWebAppFactory>
 {
     private const string RawNonce = "link-nonce";
 
-    private WebApplicationFactory<Program> Host(CapturingLinkMailer mailer, bool enabled = true) =>
+    private WebApplicationFactory<Program> Host(
+        CapturingLinkMailer mailer, bool enabled = true, RecordingAuditLogWriter? audit = null) =>
         factory.WithWebHostBuilder(b =>
         {
             var settings = new Dictionary<string, string?>
@@ -56,6 +58,11 @@ public sealed class AuthSocialLinkEndpointTests(LiteWebAppFactory factory)
                 services.AddScoped<AppleOidcValidator, PipeAppleValidator>();
                 services.RemoveAll<ISocialLinkMailer>();
                 services.AddSingleton<ISocialLinkMailer>(mailer);
+                if (audit is not null)
+                {
+                    services.RemoveAll<IAuditLogWriter>();
+                    services.AddSingleton<IAuditLogWriter>(audit);
+                }
             });
         });
 

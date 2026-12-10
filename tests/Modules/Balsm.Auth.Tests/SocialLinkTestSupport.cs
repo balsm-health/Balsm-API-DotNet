@@ -2,6 +2,7 @@ using Balsm.Auth.Application.Commands;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Auth.Infrastructure.Handlers;
 using Balsm.Auth.Infrastructure.Services;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using Balsm.SharedKernel.Contracts;
 using Microsoft.Extensions.Configuration;
@@ -18,7 +19,7 @@ internal static class SocialLinkTestSupport
         AuthDbContext db, IUserAccountProvisioner provisioner, IConfiguration config, ISocialLinkMailer? mailer = null) =>
         new(db, provisioner, new OtpService(config, NullLogger<OtpService>.Instance),
             mailer ?? new CapturingLinkMailer(), new JwtService(config), new RecordingAppleRevoker(),
-            NullLogger<SocialLinkHandler>.Instance);
+            new RecordingAuditLogWriter(), NullLogger<SocialLinkHandler>.Instance);
 
     /// <summary>The sign-in's result, or, when it was held back, the result of
     /// choosing a separate account: what a first sign-in did before linking existed.</summary>
@@ -66,5 +67,17 @@ internal sealed class RecordingAppleRevoker : IAppleGrantRevoker
     {
         Revoked.Add(userId);
         return Task.FromResult("revoked");
+    }
+}
+
+/// <summary>Keeps audit rows instead of writing them to the platform database.</summary>
+internal sealed class RecordingAuditLogWriter : IAuditLogWriter
+{
+    public List<AuditLog> Rows { get; } = [];
+
+    public Task WriteAsync(AuditLog row, CancellationToken ct = default)
+    {
+        Rows.Add(row);
+        return Task.CompletedTask;
     }
 }

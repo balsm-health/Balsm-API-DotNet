@@ -19,6 +19,15 @@ Everything runs in the Auth module (`AuthDbContext`); the Account module is
 reached only through `IUserAccountProvisioner` when a separate account is
 created. Addresses, codes, names and provider subjects are never logged.
 
+Each outcome writes a platform audit-log row (`IAuditLogWriter`, read back by
+`GET /audit`): module `Auth`, target the account id, the request's correlation
+id, details `{provider, outcome}`, and action `SocialLink.AutoLinked`,
+`SocialLink.LinkedByCode`, `SocialLink.ProviderReplaced`,
+`SocialLink.SeparateAccountCreated` or `SocialLink.Paused` (outcome `denied`).
+Connecting or disconnecting a method from settings writes `Identity.Connected` /
+`Identity.Disconnected`. The row never holds an address, name, code, ticket or
+provider subject.
+
 The ticket is a random 32-byte token; only its HMAC hash is stored. It lives ten
 minutes and is used once. It carries what the later step needs and Apple gives
 only once: the name, and the refresh token from the single-use authorization
@@ -36,6 +45,7 @@ C4Dynamic
   Container(ctl, "AuthController", "Balsm.Auth.Api — anonymous, [SocialSignInRateLimit]")
   Container(exchange, "ExchangeGoogle/AppleTokenHandler", "Balsm.Auth.Infrastructure (MediatR)")
   Container(link, "SocialLinkHandler", "Balsm.Auth.Infrastructure (MediatR)")
+  ContainerDb(audit, "PlatformDbContext", "audit_logs via IAuditLogWriter")
   Container(mailer, "SocialLinkMailer", "OtpService — OtpEmailKind.LinkProvider, ProviderLinkedEmail")
   ContainerDb(db, "AuthDbContext", "user_identities, social_link_ticket, user_refresh_tokens")
   System_Ext(mail, "Mailbox", "the existing account's email sign-in address")
@@ -50,6 +60,7 @@ C4Dynamic
   Rel(app, ctl, "7. POST /auth/social/link/verify {ticket, code}")
   Rel(link, db, "8. Try counted before compare; transaction: lock identities, replace a different identity of the provider (Apple grant revoked first), insert, use ticket, refresh token")
   Rel(mailer, mail, "9. Heads-up: provider linked, how to undo")
+  Rel(link, audit, "10. Audit row: LinkedByCode | ProviderReplaced | SeparateAccountCreated | Paused (no address, code or ticket)")
   Rel(app, ctl, "7'. or POST /auth/social/link/separate {ticket} → new account (is_new_user true)")
 ```
 

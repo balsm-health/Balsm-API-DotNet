@@ -3,6 +3,7 @@ using Balsm.Auth.Domain;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Auth.Infrastructure.Services;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using Balsm.SharedKernel.Contracts;
 using Balsm.SharedKernel.Results;
@@ -26,6 +27,7 @@ public sealed class SocialLinkHandler(
     ISocialLinkMailer mailer,
     JwtService jwt,
     IAppleGrantRevoker appleGrants,
+    IAuditLogWriter audit,
     ILogger<SocialLinkHandler> logger) :
     IRequestHandler<SendSocialLinkCodeCommand, Result<int>>,
     IRequestHandler<VerifySocialLinkCommand, Result<AuthTokenResult>>,
@@ -104,7 +106,14 @@ public sealed class SocialLinkHandler(
         if (!tookATry || ticket.CodeHash is null || ticket.TargetUserId is null || !otp.Verify(cmd.Code ?? string.Empty, ticket.CodeHash))
         {
             var left = Math.Max(0, SocialLinkTicket.MaxCodeAttempts - ticket.Attempts);
-            if (left == 0) throw new AccountLockedException(now + SocialLinkTicket.PauseAfterFailures);
+            if (left == 0)
+            {
+                // Audited once, by the try that used the last attempt.
+                if (tookATry && ticket.TargetUserId is { } pausedAccount)
+                    await SignInMethodAudit.RecordAsync(audit, logger, pausedAccount, SignInMethodAudit.LinkPaused,
+                        ticket.Provider, SignInMethodAudit.Denied, ct).ConfigureAwait(false);
+                throw new AccountLockedException(now + SocialLinkTicket.PauseAfterFailures);
+            }
             throw new SocialLinkCodeRejected(left);
         }
 
@@ -135,6 +144,9 @@ public sealed class SocialLinkHandler(
         await authDb.SaveChangesAsync(ct).ConfigureAwait(false);
         logger.LogInformation("{Provider} linked to user {UserId} at sign-in (ticket {TicketId}, replaced {Replaced})",
             ticket.Provider, targetId, ticket.Id, linked.Value);
+        await SignInMethodAudit.RecordAsync(audit, logger, targetId,
+            linked.Value ? SignInMethodAudit.ProviderReplaced : SignInMethodAudit.LinkedByCode,
+            ticket.Provider, SignInMethodAudit.Succeeded, ct).ConfigureAwait(false);
 
         try
         {
@@ -161,10 +173,11 @@ public sealed class SocialLinkHandler(
         if (await SubjectTakenAsync(ticket, ct).ConfigureAwait(false))
             return Result.Failure<AuthTokenResult>(AuthErrors.IdentityInUse);
 
+        AuthTokenResult created;
         try
         {
-            return Result.Success(await SocialSignUp.CreateAndSignInAsync(
-                authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct).ConfigureAwait(false));
+            created = await SocialSignUp.CreateAndSignInAsync(
+                authDb, accountProvisioner, jwt, signUp, cmd.DeviceId, ct).ConfigureAwait(false);
         }
         catch (DbUpdateException)
         {
@@ -173,6 +186,9 @@ public sealed class SocialLinkHandler(
             if (!await SubjectTakenAsync(ticket, ct).ConfigureAwait(false)) throw;
             return Result.Failure<AuthTokenResult>(AuthErrors.IdentityInUse);
         }
+        await SignInMethodAudit.RecordAsync(audit, logger, created.UserId, SignInMethodAudit.SeparateAccountCreated,
+            signUp.Provider, SignInMethodAudit.Succeeded, ct).ConfigureAwait(false);
+        return Result.Success(created);
     }
 
     /// Uses the ticket once: false when a parallel request already did.

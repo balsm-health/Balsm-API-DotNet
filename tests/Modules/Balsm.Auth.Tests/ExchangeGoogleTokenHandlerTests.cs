@@ -30,7 +30,7 @@ public sealed class ExchangeGoogleTokenHandlerTests : IDisposable
             new GoogleOidcValidator(TestSettings.Build(), NullLogger<GoogleOidcValidator>.Instance),
             geofence ?? new FakeGeofenceService(), new JwtService(TestSettings.Build()),
             new OtpService(TestSettings.Build(), NullLogger<OtpService>.Instance),
-            new CapturingLinkMailer(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
+            new CapturingLinkMailer(), new RecordingAuditLogWriter(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
 
     private static ExchangeGoogleTokenCommand Command(string idToken, string countryCode = "EG") =>
         new(idToken, DeviceId, "test-device", countryCode);

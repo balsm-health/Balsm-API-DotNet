@@ -214,7 +214,7 @@ public sealed class SocialSignUpNameTests : IDisposable
     private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload) => new(
         _db, new UserAccountProvisioner(_accountDb), new FakeGoogleValidator(_config, payload),
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
-        new CapturingLinkMailer(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
+        new CapturingLinkMailer(), new RecordingAuditLogWriter(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
 
     private sealed class NullDispatcher : Balsm.SharedKernel.Events.IDomainEventDispatcher
     {

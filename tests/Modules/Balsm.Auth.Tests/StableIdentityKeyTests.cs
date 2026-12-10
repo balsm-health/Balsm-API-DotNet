@@ -710,7 +710,7 @@ public sealed class StableIdentityKeyTests : IDisposable
     private ExchangeGoogleTokenHandler GoogleHandler(GoogleTokenPayload payload, CapturingLinkMailer? mailer = null) => new(
         _db, new AccountProvisioner(_accountDb), new FakeGoogleValidator(_config, payload),
         new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
-        mailer ?? new CapturingLinkMailer(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
+        mailer ?? new CapturingLinkMailer(), new RecordingAuditLogWriter(), NullLogger<ExchangeGoogleTokenHandler>.Instance);
 
     private ExchangeAppleTokenHandler AppleHandler(AppleTokenPayload payload) => new(
         _db, new AccountProvisioner(_accountDb), new FakeAppleValidator(_config, payload),

@@ -4,6 +4,7 @@ using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Auth.Infrastructure.Services;
 using Balsm.Geofence.Domain;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ public sealed class ExchangeGoogleTokenHandler(
     JwtService jwt,
     OtpService otp,
     ISocialLinkMailer mailer,
+    IAuditLogWriter audit,
     ILogger<ExchangeGoogleTokenHandler> logger) : IRequestHandler<ExchangeGoogleTokenCommand, AuthTokenResult>
 {
     public async Task<AuthTokenResult> Handle(ExchangeGoogleTokenCommand cmd, CancellationToken ct)
@@ -94,6 +96,8 @@ public sealed class ExchangeGoogleTokenHandler(
         await accountProvisioner.SeedNameAsync(match.UserId, signUp.GivenName, signUp.FamilyName, ct);
 
         logger.LogInformation("Google linked to user {UserId} at sign-in (Google-managed address)", match.UserId);
+        await SignInMethodAudit.RecordAsync(audit, logger, match.UserId, SignInMethodAudit.AutoLinked,
+            signUp.Provider, SignInMethodAudit.Succeeded, ct);
         try
         {
             await mailer.SendLinkedNoticeAsync(
