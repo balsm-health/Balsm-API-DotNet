@@ -214,8 +214,16 @@ public sealed class AuthSocialSignInEndpointTests(LiteWebAppFactory factory)
             family_name = "Hassan",
         });
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await NameOfAsync(host, await UserIdOfAsync(response))).Should().Be(("Mona", "Hassan"));
+        // No address from Apple: held back to ask "used Balsm before?"; the name
+        // waits on the ticket and lands on the separate account.
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var held = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var ticket = held.RootElement.GetProperty("error").GetProperty("link").GetProperty("ticket").GetString();
+        var separate = await host.CreateClient().PostAsJsonAsync("/auth/social/link/separate",
+            new { ticket, device_id = Guid.NewGuid(), device_label = "test" });
+
+        separate.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameOfAsync(host, await UserIdOfAsync(separate))).Should().Be(("Mona", "Hassan"));
     }
 
     [Fact]

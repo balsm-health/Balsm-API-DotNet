@@ -2,6 +2,7 @@ using Balsm.Auth.Application.Commands;
 using Balsm.Auth.Domain;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using Balsm.Infrastructure.Encryption;
 using Balsm.SharedKernel.Results;
@@ -23,6 +24,7 @@ public sealed class AccountIdentityHandler(
     AppleOidcValidator appleOidc,
     AppleTokenClient appleTokens,
     AppleRefreshTokenCipher cipher,
+    IAuditLogWriter audit,
     ILogger<AccountIdentityHandler> logger) :
     IRequestHandler<ListAccountIdentitiesQuery, IReadOnlyList<AccountIdentityDto>>,
     IRequestHandler<LinkGoogleIdentityCommand, Result<IReadOnlyList<AccountIdentityDto>>>,
@@ -94,6 +96,8 @@ public sealed class AccountIdentityHandler(
 
         // After commit, so no lock is held across Apple's network call.
         if (provider == Apple) await RevokeAppleGrantAsync(cmd.UserId, outcome.Blob, ct).ConfigureAwait(false);
+        await SignInMethodAudit.RecordAsync(audit, logger, cmd.UserId, SignInMethodAudit.IdentityDisconnected,
+            provider, SignInMethodAudit.Succeeded, ct).ConfigureAwait(false);
         return Result.Success(await IdentityStore.ListAsync(authDb, cmd.UserId, ct).ConfigureAwait(false));
     }
 
@@ -121,6 +125,8 @@ public sealed class AccountIdentityHandler(
                 return Fail(AuthErrors.ProviderAlreadyLinked);
             }
         }
+        await SignInMethodAudit.RecordAsync(audit, logger, userId, SignInMethodAudit.IdentityConnected,
+            provider, SignInMethodAudit.Succeeded, ct).ConfigureAwait(false);
         return Result.Success(await IdentityStore.ListAsync(authDb, userId, ct).ConfigureAwait(false));
     }
 

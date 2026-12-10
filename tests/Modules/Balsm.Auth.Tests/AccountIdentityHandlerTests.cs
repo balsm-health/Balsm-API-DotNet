@@ -5,6 +5,7 @@ using Balsm.Auth.Domain;
 using Balsm.Auth.Domain.Entities;
 using Balsm.Auth.Infrastructure.Data;
 using Balsm.Auth.Infrastructure.Handlers;
+using Balsm.Infrastructure.Audit;
 using Balsm.Infrastructure.Auth;
 using Balsm.Infrastructure.Encryption;
 using FluentAssertions;
@@ -30,6 +31,7 @@ public sealed class AccountIdentityHandlerTests : IDisposable
     private readonly IConfiguration _config;
     private readonly AppleRefreshTokenCipher _cipher;
     private readonly FakeAppleTokenClient _appleTokens = new();
+    private IAuditLogWriter _audit = new RecordingAuditLogWriter();
 
     public AccountIdentityHandlerTests()
     {
@@ -158,7 +160,7 @@ public sealed class AccountIdentityHandlerTests : IDisposable
         var unconfigured = new ConfigurationBuilder().Build();
         var handler = new AccountIdentityHandler(_db, new FakeGoogleValidator(unconfigured, null),
             new FakeAppleValidator(unconfigured, null), _appleTokens, _cipher,
-            NullLogger<AccountIdentityHandler>.Instance);
+            new RecordingAuditLogWriter(), NullLogger<AccountIdentityHandler>.Instance);
 
         var act = () => handler.Handle(new LinkGoogleIdentityCommand(UserId, "t"), CancellationToken.None);
 
@@ -215,6 +217,51 @@ public sealed class AccountIdentityHandlerTests : IDisposable
 
         result.Value!.Select(i => i.Provider).Should().Equal("email");
         (await _db.UserIdentities.AnyAsync(i => i.Provider == "google")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LinkGoogle_NewSub_AuditsConnectWithoutAddressOrSubject()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"));
+
+        await Handler(google: new("g-aud-1", "jane@gmail.test", true))
+            .Handle(new LinkGoogleIdentityCommand(UserId, "t"), CancellationToken.None);
+
+        var row = ((RecordingAuditLogWriter)_audit).Rows.Should().ContainSingle().Subject;
+        (row.Module, row.Action, row.TargetId, row.DetailsJson).Should().Be(
+            ("Auth", "Identity.Connected", UserId.ToString(), """{"provider":"google","outcome":"success"}"""));
+        string.Join('|', row.Actor, row.DetailsJson).Should().NotContainAny("jane@gmail.test", "g-aud-1");
+    }
+
+    [Fact]
+    public async Task Unlink_GoogleWithEmailLeft_AuditsDisconnect()
+    {
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
+            UserIdentity.Create(UserId, "google", "g-1", null));
+
+        await Handler().Handle(new UnlinkIdentityCommand(UserId, "google"), CancellationToken.None);
+
+        var row = ((RecordingAuditLogWriter)_audit).Rows.Should().ContainSingle().Subject;
+        (row.Action, row.TargetId, row.DetailsJson).Should().Be(
+            ("Identity.Disconnected", UserId.ToString(), """{"provider":"google","outcome":"success"}"""));
+    }
+
+    [Fact]
+    public async Task Unlink_AuditWriteFails_StillDisconnects()
+    {
+        _audit = new ThrowingAuditLogWriter();
+        await SeedAsync(UserIdentity.CreateEmail(UserId, "jane@example.test"),
+            UserIdentity.Create(UserId, "google", "g-1", null));
+
+        var result = await Handler().Handle(new UnlinkIdentityCommand(UserId, "google"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    private sealed class ThrowingAuditLogWriter : IAuditLogWriter
+    {
+        public Task WriteAsync(AuditLog row, CancellationToken ct = default) =>
+            throw new InvalidOperationException("audit store down");
     }
 
     [Fact]
@@ -352,7 +399,7 @@ public sealed class AccountIdentityHandlerTests : IDisposable
 
     private AccountIdentityHandler Handler(AuthDbContext db, GoogleTokenPayload? google = null) => new(
         db, new FakeGoogleValidator(_config, google), new FakeAppleValidator(_config, null), _appleTokens, _cipher,
-        NullLogger<AccountIdentityHandler>.Instance);
+        _audit, NullLogger<AccountIdentityHandler>.Instance);
 
     /// Records every command touching user_identities and whether a transaction was open.
     private sealed class CommandRecorder : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
@@ -422,7 +469,7 @@ public sealed class AccountIdentityHandlerTests : IDisposable
 
     private AccountIdentityHandler Handler(GoogleTokenPayload? google = null, AppleTokenPayload? apple = null) => new(
         _db, new FakeGoogleValidator(_config, google), new FakeAppleValidator(_config, apple), _appleTokens, _cipher,
-        NullLogger<AccountIdentityHandler>.Instance);
+        _audit, NullLogger<AccountIdentityHandler>.Instance);
 
     private sealed class FakeGoogleValidator(IConfiguration config, GoogleTokenPayload? payload)
         : GoogleOidcValidator(config, NullLogger<GoogleOidcValidator>.Instance)

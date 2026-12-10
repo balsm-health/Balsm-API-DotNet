@@ -53,6 +53,7 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
         _config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Secret"] = "test-secret-at-least-32-bytes-long!!",
+            ["Otp:HmacSecret"] = "test-otp-hmac-secret",
             ["Apple:ClientId"] = "health.balsm.app",
             ["DobEncryption:Key"] = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()),
         }).Build();
@@ -154,8 +155,8 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     [Fact]
     public async Task Handle_NoStoredEmail_IssuesEmptyEmailClaim()
     {
-        var result = await Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
-            .Handle(Command(), CancellationToken.None);
+        var result = await Separate(Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
+            .Handle(Command(), CancellationToken.None));
 
         var claim = new JwtSecurityTokenHandler().ReadJwtToken(result.AccessToken)
             .Claims.Single(c => c.Type == JwtRegisteredClaimNames.Email);
@@ -296,15 +297,15 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     [Fact]
     public async Task Handle_ExistingIdentityWithoutEmail_FillsItFromCodeExchangeIdToken()
     {
-        await Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
-            .Handle(Command(), CancellationToken.None);
+        await Separate(Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
+            .Handle(Command(), CancellationToken.None));
         var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
         {
             ["exchange-id-token"] = Payload("a-sub-1", "me@icloud.com") with { Nonce = null },
         });
 
-        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
-            .Handle(Command(code: "code-1"), CancellationToken.None);
+        await Separate(Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None));
 
         var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
         apple.EmailNormalized.Should().Be("me@icloud.com");
@@ -313,15 +314,15 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     [Fact]
     public async Task Handle_ExistingIdentityWithoutEmail_CodeExchangeEmail_AddsEmailIdentity()
     {
-        var first = await Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
-            .Handle(Command(), CancellationToken.None);
+        var first = await Separate(Handler(Payload("a-sub-1", email: null), new FakeAppleTokenClient(false, null))
+            .Handle(Command(), CancellationToken.None));
         var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), new()
         {
             ["exchange-id-token"] = Payload("a-sub-1", "me@icloud.com") with { Nonce = null },
         });
 
-        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
-            .Handle(Command(code: "code-1"), CancellationToken.None);
+        await Separate(Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None));
 
         var email = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "email");
         email.UserId.Should().Be(first.UserId);
@@ -336,8 +337,8 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
             ["exchange-id-token"] = Payload("a-sub-2", "other@icloud.com") with { Nonce = null },
         });
 
-        await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
-            .Handle(Command(code: "code-1"), CancellationToken.None);
+        await Separate(Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None));
 
         var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
         apple.EmailNormalized.Should().BeNull();
@@ -349,8 +350,8 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     {
         var validator = new FakeAppleValidator(_config, Payload("a-sub-1", email: null), []);
 
-        var result = await Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
-            .Handle(Command(code: "code-1"), CancellationToken.None);
+        var result = await Separate(Handler(validator, new FakeAppleTokenClient(true, "r-1", idToken: "exchange-id-token"))
+            .Handle(Command(code: "code-1"), CancellationToken.None));
 
         result.IsNewUser.Should().BeTrue();
         var apple = await _db.UserIdentities.AsNoTracking().SingleAsync(i => i.Provider == "apple");
@@ -384,12 +385,16 @@ public sealed class ExchangeAppleTokenHandlerTests : IDisposable
     private static ExchangeAppleTokenCommand Command(string? code = null, string? nonce = RawNonce) =>
         new("id-token", TestDeviceId, "test", "EG", code, nonce);
 
+    private Task<AuthTokenResult> Separate(Task<AuthTokenResult> signIn) =>
+        SocialLinkTestSupport.OrSeparateAsync(signIn, _db, new AccountProvisioner(_accountDb), _config);
+
     private ExchangeAppleTokenHandler Handler(AppleTokenPayload payload, AppleTokenClient client) =>
         Handler(new FakeAppleValidator(_config, payload), client);
 
     private ExchangeAppleTokenHandler Handler(AppleOidcValidator validator, AppleTokenClient client) => new(
         _db, new AccountProvisioner(_accountDb), validator, client, _cipher,
-        new AllowAllGeofence(), new JwtService(_config), NullLogger<ExchangeAppleTokenHandler>.Instance);
+        new AllowAllGeofence(), new JwtService(_config), new OtpService(_config, NullLogger<OtpService>.Instance),
+        NullLogger<ExchangeAppleTokenHandler>.Instance);
 
     private sealed class FakeAppleTokenClient(bool configured, string? result, bool throws = false, string? idToken = null)
         : AppleTokenClient(null!, new ConfigurationBuilder().Build(), NullLogger<AppleTokenClient>.Instance)

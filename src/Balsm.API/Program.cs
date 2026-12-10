@@ -380,6 +380,8 @@ builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IAccountReauthenticator,
     Balsm.Auth.Infrastructure.Services.AccountReauthenticator>();
 builder.Services.AddScoped<Balsm.Auth.Infrastructure.Services.IReauthCodeMailer,
     Balsm.Auth.Infrastructure.Services.ReauthCodeMailer>();
+builder.Services.AddScoped<Balsm.Auth.Infrastructure.Services.ISocialLinkMailer,
+    Balsm.Auth.Infrastructure.Services.SocialLinkMailer>();
 builder.Services.AddScoped<Balsm.SharedKernel.Contracts.IDeletedAccountRegistry,
     Balsm.Deletion.Infrastructure.Services.DeletedAccountRegistry>();
 // Cross-module published interfaces for family linking (Identity consumes the

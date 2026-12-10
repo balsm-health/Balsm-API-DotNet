@@ -30,7 +30,8 @@ public class GoogleOidcValidator(IConfiguration configuration, ILogger<GoogleOid
                 payload.Email?.ToLowerInvariant(),
                 payload.EmailVerified,
                 payload.GivenName,
-                payload.FamilyName);
+                payload.FamilyName,
+                payload.HostedDomain);
         }
         catch (InvalidJwtException ex)
         {
@@ -42,5 +43,30 @@ public class GoogleOidcValidator(IConfiguration configuration, ILogger<GoogleOid
 
 /// <param name="GivenName">The token's <c>given_name</c> claim, when Google sent one.</param>
 /// <param name="FamilyName">The token's <c>family_name</c> claim, when Google sent one.</param>
+/// <param name="HostedDomain">The token's <c>hd</c> claim: the Google Workspace domain that
+/// owns the account, absent for consumer accounts.</param>
 public sealed record GoogleTokenPayload(
-    string Subject, string? Email, bool EmailVerified, string? GivenName = null, string? FamilyName = null);
+    string Subject, string? Email, bool EmailVerified, string? GivenName = null, string? FamilyName = null,
+    string? HostedDomain = null)
+{
+    /// <summary>
+    /// True when Google itself runs the mailbox: a verified <c>@gmail.com</c> /
+    /// <c>@googlemail.com</c> address, or a Workspace account whose <c>hd</c> is the
+    /// address's domain. Google's word on such an address is the mailbox owner's,
+    /// now; for any other address <c>email_verified</c> only says a code reached it
+    /// once, possibly before the address changed hands.
+    /// </summary>
+    public bool EmailIsGoogleManaged
+    {
+        get
+        {
+            if (!EmailVerified || string.IsNullOrWhiteSpace(Email)) return false;
+            var at = Email.LastIndexOf('@');
+            if (at < 0) return false;
+            var domain = Email[(at + 1)..].Trim().ToLowerInvariant();
+            return domain is "gmail.com" or "googlemail.com"
+                || (!string.IsNullOrWhiteSpace(HostedDomain)
+                    && string.Equals(domain, HostedDomain.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+    }
+}
