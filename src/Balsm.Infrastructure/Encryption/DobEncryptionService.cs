@@ -59,15 +59,16 @@ public sealed class DobEncryptionService
 
         return DateOnly.ParseExact(Encoding.UTF8.GetString(plaintext), "yyyy-MM-dd");
     }
-
-    public bool IsUnderEighteen(byte[] ciphertext)
+    public bool IsUnderEighteen(DateOnly dob)
     {
-        var dob = Decrypt(ciphertext);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var age = today.Year - dob.Year;
-        if (dob.AddYears(age) > today) age--;
+        if (dob.AddYears(age) > today)
+            age--;
         return age < 18;
     }
+
+    public bool IsUnderEighteen(byte[] ciphertext) => IsUnderEighteen(Decrypt(ciphertext));
 
     // Generic string field-level encryption (same AES-256-GCM key + layout as
     // the DOB path). Used for national_id_ciphertext — another PHI/PII field

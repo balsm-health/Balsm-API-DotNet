@@ -1,4 +1,5 @@
 using Balsm.SharedKernel.Results;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Balsm.Infrastructure.Extensions;
@@ -10,23 +11,48 @@ public static class ResultExtensions
         if (result.IsSuccess)
             return new OkObjectResult(result.Value);
 
-        var code = result.Error?.Code ?? string.Empty;
+        var status = GetStatusCode(result.Error);
+        return status switch
+        {
+            StatusCodes.Status404NotFound => new NotFoundObjectResult(result.Error),
+            StatusCodes.Status409Conflict => new ConflictObjectResult(result.Error),
+            StatusCodes.Status422UnprocessableEntity => new UnprocessableEntityObjectResult(result.Error),
+            StatusCodes.Status401Unauthorized => new UnauthorizedObjectResult(result.Error),
+            StatusCodes.Status400BadRequest => new BadRequestObjectResult(result.Error),
+            _ => new ObjectResult(result.Error) { StatusCode = status }
+        };
+    }
+
+    public static IActionResult ToProblem(this Result result, HttpContext http)
+    {
+        var status = GetStatusCode(result.Error!);
+
+        var problem = new ProblemDetails
+        {
+            Status = status,
+            Title = result.Error!.Message,
+            Type = $"https://httpstatuses.io/{status}"
+        };
+        problem.Extensions["correlationId"] = http.Items["CorrelationId"]?.ToString();
+
+        return new ObjectResult(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
+    }
+
+    private static int GetStatusCode(Error? error)
+    {
+        var code = error?.Code ?? string.Empty;
 
         if (code == "NotFound" || code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return new NotFoundObjectResult(result.Error);
-
+            return StatusCodes.Status404NotFound;
         if (code == "Conflict" || code.EndsWith(".AlreadyExists", StringComparison.Ordinal))
-            return new ConflictObjectResult(result.Error);
-
+            return StatusCodes.Status409Conflict;
         if (code == "ValidationFailed" || code.EndsWith(".Validation", StringComparison.Ordinal))
-            return new UnprocessableEntityObjectResult(result.Error);
-
-        if (code == "Unauthorized")
-            return new UnauthorizedObjectResult(result.Error);
-
+            return StatusCodes.Status422UnprocessableEntity;
+        if (code == "Unauthorized" || code.EndsWith(".Unauthorized", StringComparison.Ordinal))
+            return StatusCodes.Status401Unauthorized;
         if (code == "Forbidden")
-            return new ObjectResult(result.Error) { StatusCode = 403 };
+            return StatusCodes.Status403Forbidden;
 
-        return new BadRequestObjectResult(result.Error);
+        return StatusCodes.Status400BadRequest;
     }
 }

@@ -24,6 +24,7 @@ public sealed class ResultExtensionsTests
     [InlineData("ValidationFailed", 422)]
     [InlineData("Dob.Validation", 422)]
     [InlineData("Unauthorized", 401)]
+    [InlineData("Account.Unauthorized", 401)]
     [InlineData("Forbidden", 403)]
     [InlineData("Something.Else", 400)]
     public void ToActionResult_Failure_MapsTheErrorCodeToAStatus(string code, int expected)
