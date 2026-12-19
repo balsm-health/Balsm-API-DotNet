@@ -93,8 +93,13 @@ jobs:
           DELETION_PURGE_CRON: ${{ vars.PROD_DELETION_PURGE_CRON || '0 4 * * *' }}
           GOOGLE_CLIENT_ID: ${{ secrets.PROD_GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           APPLE_CLIENT_ID: ${{ secrets.PROD_APPLE_CLIENT_ID || secrets.APPLE_CLIENT_ID }}
-          SOCIAL_SIGN_IN_ENABLED: ${{ vars.PROD_SOCIAL_SIGN_IN_ENABLED || vars.SOCIAL_SIGN_IN_ENABLED }}
-          SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL: ${{ vars.PROD_SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL || vars.SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL || vars.PROD_SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED || vars.SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED || 'true' }}
+          # Sign in with Apple/Google: plain names, set on the `production`
+          # environment (Settings → Environments → production → Variables),
+          # which this job runs in. An environment variable wins over a
+          # repository one of the same name; unset there, the repository
+          # value (staging's) applies, so set it on production explicitly.
+          SOCIAL_SIGN_IN_ENABLED: ${{ vars.SOCIAL_SIGN_IN_ENABLED }}
+          SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL: ${{ vars.SOCIAL_SIGN_IN_AUTO_LINK_CONSUMER_EMAIL || vars.SOCIAL_SIGN_IN_AUTO_LINK_GOOGLE_MANAGED || 'true' }}
           APPLE_TEAM_ID: ${{ vars.PROD_APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
           APPLE_KEY_ID: ${{ secrets.PROD_APPLE_KEY_ID || secrets.APPLE_KEY_ID }}
           APPLE_PRIVATE_KEY: ${{ secrets.PROD_APPLE_PRIVATE_KEY || secrets.APPLE_PRIVATE_KEY }}
