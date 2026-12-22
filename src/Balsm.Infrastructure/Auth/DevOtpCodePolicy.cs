@@ -38,7 +38,7 @@ public sealed class DevOtpCodePolicy(
 
         var devCode = configuration["Otp:DevCode"];
         if (string.IsNullOrEmpty(devCode)) return false;
-        if (!string.Equals(presentedCode, devCode, StringComparison.Ordinal)) return false;
+        if (!string.Equals(OtpCode.Normalize(presentedCode), devCode, StringComparison.Ordinal)) return false;
 
         var suffixes = (configuration["Otp:DevCodeEmails"] ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

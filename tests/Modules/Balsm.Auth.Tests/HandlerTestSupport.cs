@@ -86,6 +86,9 @@ internal sealed class FakeAccountProvisioner(Guid accountId) : IUserAccountProvi
         Calls.Add((countryCode, preferredLanguage));
         return Task.FromResult(accountId);
     }
+
+    public Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default) =>
+        Task.CompletedTask;
 }
 
 /// Denies exactly the country codes it is given.

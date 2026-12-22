@@ -9,8 +9,8 @@ public static class PlatformSeedData
         var defaults = new[]
         {
             ("mode",                      "Standalone"),
-            ("bind_http_port",            "5050"),
-            ("bind_https_port",           "5051"),
+            ("bind_http_port",            "5060"),
+            ("bind_https_port",           "5061"),
             ("backup_cron",               "0 2 * * *"),
             ("backup_retention",          "30"),
             ("backup_directory",          "backups"),

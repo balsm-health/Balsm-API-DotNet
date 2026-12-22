@@ -14,6 +14,12 @@ public sealed class SupervisorOptions
 
     public string FirstRunSentinelPath { get; set; } = ".first-run-done";
 
+    /// <summary>
+    /// Open the admin setup page in a browser on the first run of a Standalone
+    /// deployment. Disabled in appsettings.Development.json.
+    /// </summary>
+    public bool OpenBrowserOnFirstRun { get; set; } = true;
+
     public string CredentialsPath { get; set; } = "admin-credentials.json";
 
     public bool EnableTunnel { get; set; } = false;

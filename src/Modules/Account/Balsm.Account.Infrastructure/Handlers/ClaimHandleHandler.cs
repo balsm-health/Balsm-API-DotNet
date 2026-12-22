@@ -13,25 +13,44 @@ public sealed class ClaimHandleHandler(AccountDbContext db)
     {
         var handle = cmd.Handle.ToLowerInvariant();
 
-        var isTaken = await db.UsernameReservations
-            .AsNoTracking()
-            .AnyAsync(r => r.HandleNormalized == handle && r.ReleasedAt == null, ct);
+        // The handle is the primary key, so a released row is reused rather than
+        // re-inserted. Active rows are never touched.
+        var existing = await db.UsernameReservations
+            .FirstOrDefaultAsync(r => r.HandleNormalized == handle, ct);
 
-        if (isTaken)
-        {
-            var suggestions = await SuggestAsync(handle, ct);
-            throw new HandleConflictException(suggestions);
-        }
+        if (existing is { IsActive: true })
+            throw await ConflictAsync(handle, ct);
 
-        var reservation = UsernameReservation.Create(handle, cmd.UserId);
-        db.UsernameReservations.Add(reservation);
+        if (existing is null)
+            db.UsernameReservations.Add(UsernameReservation.Create(handle, cmd.UserId));
+        else
+            existing.Reclaim(cmd.UserId);
 
         var account = await db.UserAccounts.FindAsync([cmd.UserId], ct);
         account?.ClaimHandle(handle);
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException or DbUpdateException)
+        {
+            // Lost a race: another user claimed (insert -> duplicate key) or
+            // reclaimed (guarded update -> concurrency) the same handle first.
+            // Concurrency exceptions derive from DbUpdateException; a different
+            // failure with no winning row is rethrown.
+            db.ChangeTracker.Clear();
+            var taken = await db.UsernameReservations.AsNoTracking()
+                .AnyAsync(r => r.HandleNormalized == handle && r.ReleasedAt == null, ct);
+            if (!taken) throw;
+            throw await ConflictAsync(handle, ct);
+        }
+
         return new ClaimHandleResult(handle);
     }
+
+    private async Task<HandleConflictException> ConflictAsync(string handle, CancellationToken ct) =>
+        new(await SuggestAsync(handle, ct));
 
     private async Task<string[]> SuggestAsync(string handle, CancellationToken ct)
     {

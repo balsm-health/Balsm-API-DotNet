@@ -111,7 +111,7 @@ async function handleRegister(
       body: JSON.stringify({
         config: {
           ingress: [
-            { hostname, service: "http://localhost:5050" },
+            { hostname, service: "http://localhost:5060" },
             { service: "http_status:404" },
           ],
         },

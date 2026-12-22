@@ -88,7 +88,10 @@ public sealed class MergedAuthFlowTests : IDisposable
         _db, new AccountProvisioner(_accountDb), new JwtService(config ?? _config),
         new OtpService(config ?? _config, NullLogger<OtpService>.Instance),
         new DevOtpCodePolicy(config ?? _config, new FakeEnvironment(environment),
-            NullLogger<DevOtpCodePolicy>.Instance));
+            NullLogger<DevOtpCodePolicy>.Instance),
+        _deletedAccounts);
+
+    private readonly FakeDeletedAccountRegistry _deletedAccounts = new();
 
     private ResetPasswordHandler ResetHandler(IConfiguration? config = null, string environment = "Development") =>
         new(_db, new PasswordHasher(), new OtpService(config ?? _config, NullLogger<OtpService>.Instance),
@@ -320,6 +323,24 @@ public sealed class MergedAuthFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyOtp_NewEmail_ErasedUsersClientId_GetsAFreshId()
+    {
+        // The purge erases the account row and the identities, so nothing in
+        // Auth or Account remembers the id; the deletion log still does.
+        var erasedId = Guid.CreateVersion7();
+        _deletedAccounts.Deleted.Add(erasedId);
+        var code = await SeedChallengeAsync("reuser@test.com");
+
+        var result = await VerifyHandler().Handle(
+            new VerifyOtpCommand("reuser@test.com", code, TestDeviceId, "iPhone", erasedId),
+            CancellationToken.None);
+
+        result.IsNewUser.Should().BeTrue();
+        result.AdoptedClientId.Should().BeFalse();
+        result.UserId.Should().NotBe(erasedId, "a deleted account's id must not be handed out again");
+    }
+
+    [Fact]
     public async Task VerifyOtp_NewEmail_NonV7ClientId_GetsAFreshId()
     {
         var code = await SeedChallengeAsync("v4@test.com");
@@ -457,7 +478,7 @@ public sealed class MergedAuthFlowTests : IDisposable
         var stolen = await SeedRefreshTokenAsync(userId);
 
         await new SetPasswordHandler(_db, new PasswordHasher()).Handle(
-            new SetPasswordCommand(userId, "a-new-password"), CancellationToken.None);
+            new SetPasswordCommand(userId, "a-new-password", "old-password"), CancellationToken.None);
 
         (await _db.UserRefreshTokens.SingleAsync(t => t.Id == stolen.Id)).IsActive.Should().BeFalse();
     }
@@ -683,4 +704,7 @@ file sealed class AccountProvisioner(AccountDbContext db) : Balsm.SharedKernel.C
         string countryCode, string preferredLanguage, Guid preferredId, CancellationToken ct = default) =>
         new Balsm.Account.Infrastructure.Services.UserAccountProvisioner(db)
             .ProvisionWithPreferredIdAsync(countryCode, preferredLanguage, preferredId, ct);
+
+    public Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default) =>
+        new Balsm.Account.Infrastructure.Services.UserAccountProvisioner(db).SeedNameAsync(accountId, firstName, lastName, ct);
 }

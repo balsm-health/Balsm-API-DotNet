@@ -12,7 +12,7 @@ set -uo pipefail
 
 # Default ports: HTTP (configPort) and HTTPS admin (configPort + 1).
 # Override by passing ports as args, e.g. `kill-server.sh 5000 5001`.
-read -r -a PORTS <<< "${*:-5050 5051}"
+read -r -a PORTS <<< "${*:-5050 5051 5060 5061}"
 
 declare -a TARGETS=()
 

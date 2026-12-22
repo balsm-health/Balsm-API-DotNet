@@ -27,6 +27,33 @@ public sealed class InMemoryRateLimitStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Peek_UnknownKey_Allows()
+    {
+        (await _store.PeekAsync("none", 3)).Allowed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Peek_LimitReached_BlocksWithoutConsuming()
+    {
+        for (var i = 0; i < 3; i++)
+            await _store.TryConsumeAsync("p", 3, TimeSpan.FromMinutes(10));
+
+        var first = await _store.PeekAsync("p", 3);
+        var second = await _store.PeekAsync("p", 3);
+
+        (first.Allowed, second.Allowed, first.RetryAfterSeconds > 0).Should().Be((false, false, true));
+    }
+
+    [Fact]
+    public async Task Peek_UnderLimit_DoesNotConsume()
+    {
+        await _store.TryConsumeAsync("q", 2, TimeSpan.FromMinutes(10));
+        for (var i = 0; i < 5; i++) await _store.PeekAsync("q", 2);
+
+        (await _store.TryConsumeAsync("q", 2, TimeSpan.FromMinutes(10))).Allowed.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task TryConsume_OverLimit_BlocksWithRetryAfter()
     {
         for (var i = 0; i < 3; i++)

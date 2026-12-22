@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# Portable cloud image — runs on Railway, Cloud Run, Fly.io, ECS/Fargate,
-# Azure Container Apps, DigitalOcean, and plain k8s from a single build.
+# Portable cloud image — deployed with docker compose behind Traefik (staging,
+# production); also runs on any container host that injects $PORT.
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 WORKDIR /app
-# Default port; overridden at runtime by $PORT (Cloud Run/Railway/Fly inject it).
+# Default port; overridden at runtime by $PORT (container platforms inject it).
 EXPOSE 8080
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
@@ -31,7 +31,7 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 # Cloud defaults: hosted mode (no Supervisor/mDNS/self-signed cert), Production config.
-# AdminPortal__Enabled=false hard-disables the admin portal (:5051, Supervisor,
+# AdminPortal__Enabled=false hard-disables the admin portal (:5061, Supervisor,
 # admin SPA + auth) regardless of DeploymentMode — it must never be exposed on cloud.
 ENV ASPNETCORE_ENVIRONMENT=Production \
     DeploymentMode=Cloud \
@@ -55,6 +55,6 @@ RUN mkdir -p /app/var/logs /app/data/map-packs/places \
 # Run as the non-root user the .NET images already ship (UID 1654).
 USER $APP_UID
 
-# Bind to $PORT when the platform injects one (Cloud Run=8080, Railway/Fly=dynamic),
+# Bind to $PORT when the platform injects one (e.g. Cloud Run=8080),
 # else fall back to 5000. exec keeps dotnet as PID 1 for correct signal handling.
 ENTRYPOINT ["/bin/sh", "-c", "exec dotnet Balsm.API.dll --urls http://0.0.0.0:${PORT:-5000}"]

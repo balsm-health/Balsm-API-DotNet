@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Services;
 
@@ -70,7 +71,7 @@ public sealed class ServerStatusService
         {
             return uri.Port;
         }
-        return 5050;
+        return ServerPorts.Standalone;
     }
 
     // Mirrors Program.cs: explicit Server:HttpsPort, else 443 when HTTP is 80,

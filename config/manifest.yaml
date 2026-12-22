@@ -208,6 +208,7 @@ keys:
     default: Standalone
   - key: Server:Urls
     class: appsettings
+    # unset: http://0.0.0.0:5050 (Cloud) or :5060 (Standalone), see ServerPorts
   - key: Server:Mode
     class: appsettings
   - key: Server:HttpsPort

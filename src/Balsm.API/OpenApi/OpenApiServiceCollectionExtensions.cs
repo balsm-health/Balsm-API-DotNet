@@ -48,6 +48,7 @@ internal static class OpenApiServiceCollectionExtensions
                     return Task.CompletedTask;
                 });
 
+                options.AddOperationTransformer<BreakingChangeOperationTransformer>();
                 options.ShouldInclude = api =>
                     string.Equals(api.GroupName, doc.Name, StringComparison.OrdinalIgnoreCase);
             });
@@ -65,6 +66,7 @@ internal static class OpenApiServiceCollectionExtensions
                 };
                 return Task.CompletedTask;
             });
+            options.AddOperationTransformer<BreakingChangeOperationTransformer>();
             options.ShouldInclude = _ => true;
         });
 

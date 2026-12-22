@@ -115,3 +115,53 @@ HIPAA is **US** law. NFR mandate is *"designed for HIPAA with BAA support"* — 
 - **Phase 1 (now):** rows 1–9. Rows 1–6 boot the MVP; rows 7–9 (Redis, object storage, CDN) requested upfront, wired as features land.
 - **Engagement:** F1 (realtime), F3 (queue).
 - **Clinical depth:** F2 (radiology/PACS), F4 (search), F5 (FHIR/HL7).
+
+## Immediate account deletion (dev/staging only)
+
+`POST /deletion/immediate` erases the caller's account at once instead of after the grace period, so testers can re-run sign-up flows. It is gated by `Deletion:AllowImmediate` (default `false`; the endpoint answers 404 when off).
+
+- **Local dev:** on in `appsettings.Development.json`.
+- **Staging:** set the variable (not secret) `DELETION_ALLOW_IMMEDIATE=true` on the `staging` GitHub environment. The staging deploy passes it over SSH; `deploy-staging.sh` upserts it into the compose env file and `docker-compose.yml` maps it to `Deletion__AllowImmediate` (default `false`).
+- **Production:** never. `deploy-production.yml` does not carry the variable, so production always answers 404.
+
+## Deploy settings: GitHub environments
+
+Both deploy workflows read every setting by its plain name (`SOCIAL_SIGN_IN_ENABLED`, `DELETION_GRACE_PERIOD`, `SENTRY_DSN`, …); there are no `PROD_`-prefixed keys. Where a value lives decides which deploy gets it:
+
+- **`production` environment** (Settings → Environments): values only production has. `deploy-production.yml` runs in it.
+- **`staging` environment**: values only staging has (`SOCIAL_SIGN_IN_ENABLED`, `DELETION_ALLOW_IMMEDIATE`, sample rates). `deploy-staging.yml` runs in it.
+- **Repository level**: values both share: `HOST` / `USERNAME` / `PASSWORD` (one server, two checkouts), `GOOGLE_CLIENT_ID`, `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `RESEND_API_KEY`, `SENTRY_DSN`.
+
+An environment value wins over a repository one of the same name. The reverse is the trap: a key unset on an environment falls back to the repository value, so an environment-specific value left at repository level reaches the other environment. Keep every such value on its environment, and set `SOCIAL_SIGN_IN_ENABLED` on both explicitly.
+
+## Account-deletion grace period and purge schedule
+
+`Deletion:GracePeriod` (TimeSpan, e.g. `7.00:00:00`, `00:05:00`) is how long a confirmed deletion can be cancelled; `Deletion:PurgeCron` (UTC, 5-field cron) is when the purge job erases accounts whose grace period has ended. Unset they are 7 days and nightly at 04:00 UTC. The confirmation email (en/ar) and the confirm pages state the configured period; `grace_until` in the API responses is computed from it.
+
+- **Production:** 7 days / nightly. `deploy-production.yml` sends `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON` from the `production` environment's variables of the same names, defaulting to `7.00:00:00` / `0 4 * * *`.
+- **Staging:** 5 minutes / every minute. `deploy-staging.yml` defaults to `00:05:00` / `* * * * *` (override with the `staging` environment's variables `DELETION_GRACE_PERIOD` / `DELETION_PURGE_CRON`); `deploy-staging.sh` upserts them and `docker-compose.yml` maps them to `Deletion__GracePeriod` / `Deletion__PurgeCron`.
+- **Local dev:** 5 minutes / every minute in `appsettings.Development.json` (the "Run API (Cloud)" launch profile runs as Development).
+- **Boot check:** the API refuses to start with a grace period of zero or less, an invalid cron, or — on any host whose `ASPNETCORE_ENVIRONMENT` is not `Staging` or `Development` (unset or a test host counts as production) — a grace period under 7 days. So a staging value can never shorten production.
+- **Overlap:** the purge runs one at a time per instance (each run finishes before the next occurrence is computed). A failed Apple revoke is retried on every run until 5 days past the grace period, so on staging that is once a minute.
+
+## Account-deletion email confirmation (production)
+
+With `Deletion:ConfirmByEmail` on, `POST /deletion/intake` no longer starts the grace period. It emails a single-use link (24 h; only its SHA-256 hash is stored, one active per account) to the account's email, through the same Resend setup and `Otp:LinkBaseUrl` as the sign-in link. The intake response says `confirmation: "email"` and `grace_until: null`. The link opens `GET /deletion/confirm?token=…` (`t` is still accepted), a page whose button POSTs the token (a GET changes nothing, so mail scanners cannot confirm it). The POST is anonymous, rate-limited per IP (10/min), starts the normal grace period, and answers 410 for an expired, used or unknown link. An account with no stored email falls back to the in-app confirmation (logged with the user id only).
+
+- **Production:** on. `deploy-production.yml` sends `DELETION_CONFIRM_BY_EMAIL` from the `production` environment's variable `DELETION_CONFIRM_BY_EMAIL`, defaulting to `true`.
+- **Staging / local dev:** off (`docker-compose.yml` and `bootstrap-staging-env.sh` default to `false`). Set the staging variable `DELETION_CONFIRM_BY_EMAIL=true` to try it there.
+- **Boot check:** with `Deletion:ConfirmByEmail` on, the API refuses to start unless `Resend:ApiKey` is set (`RESEND_API_KEY`: the `production` GitHub environment's if set there, else the repository's). Without it no link would ever arrive.
+
+The email is in English or Arabic (right-to-left), from the intake request's `Accept-Language`; the language is stored on the request so a resend matches. It also carries a "Didn't request this?" section: ignoring it is safe (the link expires in 24 h), a cancel link (`GET /deletion/cancel?token=…`, whose button POSTs the token and drops the request), and advice to change the password.
+
+The app reads `GET /account/deletion/status` (`none` | `awaiting_email_confirmation` with a masked address | `scheduled`), can `POST /account/deletion/resend` (new token, old link 410, 3 per hour per user) and `POST /account/deletion/cancel-pending`. `POST /deletion/confirm` answers JSON when the request sends or accepts `application/json`, for the app's universal-link handler.
+
+Every step is written to `deletion_audit` (user id, event, time: `requested`, `resent`, `cancelled`, `confirmed`, `expired`), never an address.
+
+### Re-authentication
+
+`POST /deletion/intake` and `POST /deletion/immediate` (all environments) require proof of a recent sign-in in `reauth`: `password` for an email identity with a password, `apple` (ID token + raw nonce) or `google` (ID token), whose `sub` must be one of the account's own identities, or `email_code`: a single-use six-digit code (10 minutes) from `POST /account/deletion/reauth-code`, emailed to the email identity's address or else the Apple/Google sign-in email (Apple private relay included), at most 3 per 15 minutes per user. Only device-only accounts are exempt; code-only email accounts use `email_code`. 403 `ReauthRequired` lists the account's `methods`; `ReauthFailed` otherwise; after 5 failures (wrong codes included) in 15 minutes per user, 429. Codes are stored as HMAC hashes (`Otp:HmacSecret`) in the Auth module's `reauth_challenge` table, sent through Resend like every other code, and never logged; without `Resend:ApiKey` the code is not sent (use `Otp:DevCode` with an allowlisted address on staging/dev). Apple and Google re-auth use the same `Apple:ClientId` / `Google:ClientId` as sign-in; nothing new to configure.
+
+### Universal / app links
+
+This API host does not serve `/.well-known/apple-app-site-association` or `/.well-known/assetlinks.json`, so the emailed `https://<api host>/deletion/confirm|cancel?token=…` links open the web pages. For the app to open them, those files must be served from the API host with the `/deletion/*` paths.

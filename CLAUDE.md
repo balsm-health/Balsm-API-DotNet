@@ -20,7 +20,7 @@ dotnet test  tests/Balsm.API.Tests --filter "FullyQualifiedName~Foo"   # single 
 dotnet run --project src/Balsm.API                   # F5 equivalent; reads appsettings*.json
 ```
 
-The API binds to `http://0.0.0.0:5050` by default (Standalone mode). In Standalone the host also starts an HTTPS listener on `port+1` (5051) for the admin panel using a self-signed cert managed by `CertificateService`.
+Without `Server:Urls` the API binds `http://0.0.0.0:5050` in Cloud mode and `http://0.0.0.0:5060` in Standalone mode (`ServerPorts`), so both can run on one machine; `dotnet run --launch-profile cloud|standalone` picks the mode. In Standalone the host also starts an HTTPS listener on `port+1` (5061) for the admin panel using a self-signed cert managed by `CertificateService`.
 
 ### EF Core migrations
 DbContexts live per module under `src/Modules/{Module}/Balsm.{Module}.Infrastructure`. Always specify both the migrations project and a startup project, e.g.:
@@ -187,7 +187,7 @@ Every endpoint add/change/remove ships with a matching update to the module's In
 - One collection per module: `docs/api/insomnia/{module}.yaml` (e.g. `identity.yaml`, `prescription.yaml`, `pos.yaml`).
 - **Binding rule — no exceptions:** every API change (add / modify / rename / delete an endpoint, request DTO, response DTO, route, auth requirement, or query/filter param) MUST update the owning module's collection in the **same commit/PR**. A controller change with no matching `docs/api/insomnia/*.yaml` diff is an incomplete change and fails review. New module ⇒ new collection file.
 - **Current collections (keep this list in sync when a module is added or removed):**
-  - `auth.yaml` — `AuthController` (`/auth/*`)
+  - `auth.yaml` — `AuthController` (`/auth/*`) + `AccountIdentitiesController` (`/account/identities*`)
   - `account.yaml` — `AccountController` (`/account/*`)
   - `deletion.yaml` — `DeletionController` (`/deletion/*`)
   - `disclosure.yaml` — `DisclosureController` (`/disclosure/*`)
@@ -206,7 +206,7 @@ Every endpoint add/change/remove ships with a matching update to the module's In
   - Every module collection's first folder is `Health` (`GET /{slug}/health`, anonymous).
 - Use **Insomnia v5 file format** (`type: collection.insomnia.rest/5.0`, YAML). Do not commit v4 `_type: export` JSON dumps — they bloat diffs and lose folder structure.
 - Group requests into folders per controller / resource (e.g. `Patients/`, `Appointments/`). Request name = HTTP verb + route template (e.g. `POST /api/v1/patients`).
-- Top-level `environments` block defines four `subEnvironments`: `local` (`http://localhost:5050`), `dev` (`https://api-dev.balsm.health`), `stg` (`https://api-stg.balsm.health`), `prod` (`https://api.balsm.health`) — each with `base_url` + auth token vars. Never commit real tokens — use `{{ _.balsm_token }}` placeholders sourced from `.env.local`.
+- Top-level `environments` block defines four `subEnvironments`: `local` (`http://localhost:5050`, Cloud mode; `supervisor.yaml` uses `:5060`, Standalone), `dev` (`https://api-dev.balsm.health`), `stg` (`https://api-stg.balsm.health`), `prod` (`https://api.balsm.health`) — each with `base_url` + auth token vars. Never commit real tokens — use `{{ _.balsm_token }}` placeholders sourced from `.env.local`.
 
 ### Per-change checklist (PR blocked if any unchecked)
 

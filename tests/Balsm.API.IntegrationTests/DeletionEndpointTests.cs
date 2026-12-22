@@ -17,9 +17,10 @@ public sealed class DeletionEndpointTests(LiteWebAppFactory factory)
     {
         var client = await SignedInClientAsync("deletion-intake@example.test");
 
-        var response = await client.PostAsJsonAsync("/deletion/intake", new Dictionary<string, string>
+        var response = await client.PostAsJsonAsync("/deletion/intake", new
         {
-            ["reason_code"] = "user_request",
+            reason_code = "user_request",
+            reauth = new { method = "password", password = Password },
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -31,7 +32,7 @@ public sealed class DeletionEndpointTests(LiteWebAppFactory factory)
     public async Task Cancel_PendingDeletion_ReturnsCancelled()
     {
         var client = await SignedInClientAsync("deletion-cancel@example.test");
-        await client.PostAsync("/deletion/intake", content: null);
+        await client.PostAsJsonAsync("/deletion/intake", new { reauth = new { method = "password", password = Password } });
 
         var response = await client.PostAsync("/deletion/cancel", content: null);
 
@@ -57,9 +58,16 @@ public sealed class DeletionEndpointTests(LiteWebAppFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    // Deletion re-authenticates (#52): the account gets a password so intake
+    // can re-enter it.
+    private const string Password = "correct horse battery";
+
     private async Task<HttpClient> SignedInClientAsync(string email)
     {
         var user = await TestAuth.SignInAsync(factory, email);
-        return TestAuth.CreateClient(factory, user.AccessToken);
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+        (await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string> { ["password"] = Password }))
+            .EnsureSuccessStatusCode();
+        return client;
     }
 }

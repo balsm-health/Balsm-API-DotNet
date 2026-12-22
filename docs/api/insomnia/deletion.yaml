@@ -14,6 +14,7 @@ environments:
   data:
     base_url: http://localhost:5050
     balsm_token: '{{ _.balsm_token }}'
+    balsm_password: '{{ _.balsm_password }}'
   subEnvironments:
   - name: local
     meta:
@@ -24,6 +25,7 @@ environments:
     data:
       base_url: http://localhost:5050
       balsm_token: '{{ _.balsm_token }}'
+      balsm_password: '{{ _.balsm_password }}'
   - name: dev
     meta:
       id: env_deletion_dev
@@ -33,6 +35,7 @@ environments:
     data:
       base_url: https://api-dev.balsm.health
       balsm_token: '{{ _.balsm_token }}'
+      balsm_password: '{{ _.balsm_password }}'
   - name: stg
     meta:
       id: env_deletion_stg
@@ -42,6 +45,7 @@ environments:
     data:
       base_url: https://api-stg.balsm.health
       balsm_token: '{{ _.balsm_token }}'
+      balsm_password: '{{ _.balsm_password }}'
   - name: prod
     meta:
       id: env_deletion_prod
@@ -51,6 +55,7 @@ environments:
     data:
       base_url: https://api.balsm.health
       balsm_token: '{{ _.balsm_token }}'
+      balsm_password: '{{ _.balsm_password }}'
 collection:
 - name: Health
   meta:
@@ -93,6 +98,17 @@ collection:
       modified: 1735689600000
       sortKey: -1000
     method: POST
+    description: |-
+      Requires re-authentication in "reauth" unless the account is device-only:
+        {"reauth":{"method":"password","password":"…"}}
+        {"reauth":{"method":"apple","id_token":"…","nonce":"<raw nonce>"}}
+        {"reauth":{"method":"google","id_token":"…"}}
+        {"reauth":{"method":"email_code","code":"123456"}}   (code from POST /account/deletion/reauth-code)
+      403 {"error":{"code":"ReauthRequired","methods":["password","apple","google","email_code"]}}
+      (only the methods this account has) / {"error":{"code":"ReauthFailed"}};
+      429 after 5 failed re-authentications (wrong codes included) in 15 minutes.
+      Accept-Language picks the confirmation email language (ar* → Arabic, else English).
+      200 {"data":{"grace_until":null,"confirmation":"email"}} when a link was emailed.
     headers:
     - name: Authorization
       value: Bearer {{ _.balsm_token }}
@@ -102,9 +118,11 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     - name: X-Correlation-Id
       value: 00000000-0000-0000-0000-000000000001
+    - name: Accept-Language
+      value: en
     body:
       mimeType: application/json
-      text: "{\n  \"reason_code\": \"user_request\"\n}\n"
+      text: "{\n  \"reason_code\": \"user_request\",\n  \"reauth\": { \"method\": \"password\", \"password\": \"{{ _.balsm_password }}\" }\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -121,11 +139,252 @@ collection:
       modified: 1735689600000
       sortKey: -2000
     method: POST
+    description: |-
+      Signed in, no token: cancels the caller's scheduled deletion during the grace period
+      (409 CancellationFailed when there is none). See "POST /deletion/cancel?token" for the
+      anonymous emailed cancel link.
     headers:
     - name: Authorization
       value: Bearer {{ _.balsm_token }}
     - name: Idempotency-Key
       value: 00000000-0000-0000-0000-000000000002
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/immediate'
+    name: POST /deletion/immediate
+    meta:
+      id: req_deletion_immediate
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1000
+    method: POST
+    description: |-
+      Dev/staging only. Erases the caller's account now, skipping the grace period.
+      Requires an authenticated user (own account only) and "reauth" as for intake
+      (403 ReauthRequired/ReauthFailed, 429 after 5 failures in 15 minutes). 204 on success;
+      404 when the server does not set Deletion:AllowImmediate (the default, and always in production).
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000003
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"reauth\": { \"method\": \"password\", \"password\": \"{{ _.balsm_password }}\" }\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/confirm'
+    name: POST /deletion/confirm
+    meta:
+      id: req_deletion_confirm
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -500
+    method: POST
+    description: |-
+      Anonymous (the emailed single-use token is the credential); rate-limited per IP.
+      Starts the grace period. HTML page by default; JSON when the request sends or
+      accepts application/json (see "POST /deletion/confirm (JSON)"). 410 when the link is
+      expired, used or unknown; 429 when rate-limited. GET /deletion/confirm?token=… is the
+      landing page with the button that sends this request ("t" is the older name of "token").
+    parameters:
+    - name: token
+      value: 00000000000000000000000000000000
+    headers:
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/confirm'
+    name: POST /deletion/confirm (JSON)
+    meta:
+      id: req_deletion_confirm_json
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -450
+    method: POST
+    description: |-
+      The app's variant, opened from the universal link. Anonymous; rate-limited per IP.
+      200 {"data":{"state":"scheduled","email_sent_to":null,"expires_at":null,"grace_until":"2025-01-08T00:00:00Z"}}
+      410 {"error":{"code":"LinkExpired"}} or {"error":{"code":"LinkInvalid"}}; 429 RateLimitExceeded.
+    headers:
+    - name: Content-Type
+      value: application/json
+    - name: Accept
+      value: application/json
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    body:
+      mimeType: application/json
+      text: "{\n  \"token\": \"00000000000000000000000000000000\"\n}\n"
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/deletion/cancel'
+    name: POST /deletion/cancel?token
+    meta:
+      id: req_deletion_cancel_link
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -400
+    method: POST
+    description: |-
+      The email's "Didn't request this?" link. Anonymous (token = credential); rate-limited per IP.
+      Drops the request still awaiting email confirmation; the confirm link then answers 410.
+      HTML page by default, JSON with Accept: application/json:
+      200 {"data":{"state":"none","email_sent_to":null,"expires_at":null,"grace_until":null}}
+      410 {"error":{"code":"LinkExpired"}} / {"error":{"code":"LinkInvalid"}}.
+      GET /deletion/cancel?token=… is the landing page with the button that sends this request.
+    parameters:
+    - name: token
+      value: 00000000000000000000000000000000
+    headers:
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+- name: Account deletion status
+  meta:
+    id: fld_account_deletion
+    created: 1735689600000
+    modified: 1735689600000
+    sortKey: -500
+  children:
+  - url: '{{ _.base_url }}/account/deletion/status'
+    name: GET /account/deletion/status
+    meta:
+      id: req_account_deletion_status
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -1000
+    method: GET
+    description: |-
+      Authenticated. state: none | awaiting_email_confirmation | scheduled.
+      200 {"data":{"state":"awaiting_email_confirmation","email_sent_to":"j***@e***.com","expires_at":"2025-01-02T00:00:00Z","grace_until":null}}
+      The address is always masked.
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/deletion/resend'
+    name: POST /account/deletion/resend
+    meta:
+      id: req_account_deletion_resend
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -900
+    method: POST
+    description: |-
+      Authenticated. Emails a new link (same language); the previous link answers 410.
+      200 same shape as status; 404 {"error":{"code":"NoPendingConfirmation"}};
+      429 {"error":{"code":"RateLimitExceeded"}} + Retry-After after 3 per hour.
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000004
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/deletion/reauth-code'
+    name: POST /account/deletion/reauth-code
+    meta:
+      id: req_account_deletion_reauth_code
+      created: 1764720000000
+      modified: 1764720000000
+      sortKey: -850
+    method: POST
+    description: |-
+      Authenticated. Emails a single-use 6-digit code (10 minutes) for re-authenticating a
+      deletion, to the account's email: its email identity, else the Apple/Google sign-in
+      email (Apple private relay included). Accept-Language picks en/ar; no sign-in link.
+      A new code replaces the previous one. Then send
+      {"reauth":{"method":"email_code","code":"123456"}} with intake or immediate.
+      200 {"data":{"sent_to":"m***@p***.com","expires_in_seconds":600}};
+      404 {"error":{"code":"NoEmailOnFile"}};
+      429 {"error":{"code":"RateLimitExceeded"}} + Retry-After after 3 per 15 minutes.
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: X-Correlation-Id
+      value: 00000000-0000-0000-0000-000000000001
+    - name: Accept-Language
+      value: en
+    settings:
+      renderRequestBody: true
+      encodeUrl: true
+      followRedirects: global
+      cookies:
+        send: true
+        store: true
+      rebuildPath: true
+  - url: '{{ _.base_url }}/account/deletion/cancel-pending'
+    name: POST /account/deletion/cancel-pending
+    meta:
+      id: req_account_deletion_cancel_pending
+      created: 1735689600000
+      modified: 1735689600000
+      sortKey: -800
+    method: POST
+    description: |-
+      Authenticated. Drops the request still awaiting email confirmation (the emailed link
+      then answers 410). 200 same shape as status (state none).
+    headers:
+    - name: Authorization
+      value: Bearer {{ _.balsm_token }}
+    - name: Idempotency-Key
+      value: 00000000-0000-0000-0000-000000000005
     - name: X-Correlation-Id
       value: 00000000-0000-0000-0000-000000000001
     settings:

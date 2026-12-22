@@ -2,42 +2,63 @@ using Balsm.Account.Domain.Entities;
 using Balsm.CareTeam.Infrastructure.Data;
 using Balsm.Account.Infrastructure.Data;
 using Balsm.Deletion.Infrastructure.Data;
+using Balsm.Deletion.Infrastructure.Services;
 using Balsm.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 using NCrontab;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Balsm.Deletion.Infrastructure.Jobs;
 
 /// <summary>
-/// Nightly job that hard-purges accounts past their deletion grace period. FR-032.
+/// Hard-purges accounts past their deletion grace period. FR-032. Runs on
+/// <c>Deletion:PurgeCron</c> (UTC; nightly at 04:00 unless configured — staging
+/// and local runs use every minute to match their short grace period).
 /// Releases username reservations; retains deletion_log for 2 years (purge_at).
+///
+/// Runs never overlap within an instance: the loop awaits each run before it
+/// computes the next occurrence, so a run longer than the interval just skips
+/// the occurrences it covered.
 /// </summary>
 public sealed class DeletionPurgeJob : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DeletionPurgeJob> _logger;
-    private const string DefaultCron = "0 4 * * *"; // 04:00 UTC nightly
+    private readonly string _cron;
 
-    public DeletionPurgeJob(IServiceScopeFactory scopeFactory, ILogger<DeletionPurgeJob> logger)
+    /// <summary>
+    /// How long past the grace period a failed Apple revoke keeps the account
+    /// for a nightly retry before the purge gives up and erases it anyway.
+    /// </summary>
+    internal static readonly TimeSpan AppleRevokeRetryWindow = TimeSpan.FromDays(5);
+
+    public DeletionPurgeJob(
+        IServiceScopeFactory scopeFactory, ILogger<DeletionPurgeJob> logger, IOptions<DeletionOptions>? options = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _cron = options?.Value.PurgeCron ?? DeletionOptions.DefaultPurgeCron;
     }
+
+    /// <summary>Time from <paramref name="now"/> (UTC) to the next occurrence of <paramref name="cron"/>.</summary>
+    internal static TimeSpan DelayUntilNextRun(string cron, DateTime now) =>
+        CrontabSchedule.Parse(cron).GetNextOccurrence(now) - now;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var schedule = CrontabSchedule.Parse(DefaultCron);
-
         while (!stoppingToken.IsCancellationRequested)
         {
             var now = DateTime.UtcNow;
-            var next = schedule.GetNextOccurrence(now);
-            var delay = next - now;
+            var delay = DelayUntilNextRun(_cron, now);
+            var next = now + delay;
 
-            _logger.LogInformation("Next deletion purge run at {Next:u} (in {Delay:hh\\:mm\\:ss})", next, delay);
+            _logger.LogDebug("Next deletion purge run at {Next:u} (in {Delay:hh\\:mm\\:ss})", next, delay);
 
             try
             {
@@ -61,13 +82,12 @@ public sealed class DeletionPurgeJob : BackgroundService
         }
     }
 
-    private async Task PurgeAsync(CancellationToken ct)
+    internal async Task PurgeAsync(CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var accountDb = scope.ServiceProvider.GetRequiredService<AccountDbContext>();
         var deletionDb = scope.ServiceProvider.GetRequiredService<DeletionDbContext>();
         var careTeamDb = scope.ServiceProvider.GetRequiredService<CareTeamDbContext>();
-        var familyLinks = scope.ServiceProvider.GetRequiredService<IAccountFamilyLinkEraser>();
 
         var now = DateTime.UtcNow;
 
@@ -80,29 +100,26 @@ public sealed class DeletionPurgeJob : BackgroundService
 
         if (expired.Count == 0)
         {
-            _logger.LogInformation("Deletion purge: no accounts past grace period");
+            _logger.LogDebug("Deletion purge: no accounts past grace period");
             return;
         }
 
         _logger.LogInformation("Deletion purge: purging {Count} accounts", expired.Count);
 
+        var purger = new AccountPurger(scope.ServiceProvider, _logger);
+        var kept = 0;
         foreach (var account in expired)
         {
-            // Release username so it can be reclaimed
-            var reservation = await accountDb.UsernameReservations
-                .FirstOrDefaultAsync(r => r.UserId == account.Id && r.ReleasedAt == null, ct);
-            if (reservation is not null)
-                reservation.Release();
-
-            // Cloud PHI mirror: care-team rows and their audit trail (FR-512).
-            await PurgeCareTeamAsync(careTeamDb, account.Id, ct);
-
-            // Family links: end every open link and purge the sealed emergency
-            // cards on them, both directions (Identity, via SharedKernel contract).
-            await familyLinks.EraseForAccountAsync(account.Id, ct);
-
-            // Hard-delete the account record (GDPR right-to-erasure)
-            accountDb.UserAccounts.Remove(account);
+            // If the Apple revoke failed inside the retry window, or the auth
+            // data could not be erased, the account is kept, still
+            // DELETION_REQUESTED, so tomorrow's run retries it; the other
+            // erasers are idempotent.
+            var giveUpOnRevoke = account.DeletionGraceUntil!.Value + AppleRevokeRetryWindow < now;
+            if (!await purger.PurgeAsync(account, giveUpOnRevoke, ct))
+            {
+                _logger.LogWarning("Deletion purge: auth data not erased for user {UserId}; account kept for retry", account.Id);
+                kept++;
+            }
         }
 
         await accountDb.SaveChangesAsync(ct);
@@ -119,8 +136,25 @@ public sealed class DeletionPurgeJob : BackgroundService
             _logger.LogInformation("Deletion purge: removed {Count} expired deletion log entries", expiredLogs.Count);
         }
 
-        _logger.LogInformation("Deletion purge complete: purged {Count} accounts", expired.Count);
+        _logger.LogInformation("Deletion purge complete: purged {Count} accounts, kept {Kept} for retry", expired.Count - kept, kept);
     }
+
+    /// <summary>
+    /// Maps the revoker's outcome to the vocabulary deletion_log.apple_revoke_status
+    /// accepts (CK_deletion_log_apple_revoke_status). A failure (including
+    /// missing Apple config) is retried nightly until the retry window ends,
+    /// then recorded as final.
+    /// </summary>
+    internal static string ToLogStatus(string outcome, bool giveUpOnRevoke) => outcome switch
+    {
+        "revoked" => "succeeded",
+        "no_apple_identity" or "no_refresh_token" => "not_applicable",
+        _ => giveUpOnRevoke ? "failed_final" : "failed_retrying",
+    };
+
+    /// <summary>The user-id hash the intake handler stamps on the deletion log.</summary>
+    internal static string ComputeHash(Guid userId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(userId.ToString())));
 
     /// <summary>
     /// FR-512: hard-delete every care-team row for a purged account, tombstones

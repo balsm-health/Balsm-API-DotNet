@@ -86,7 +86,8 @@ public sealed class AuthFlowTests : IDisposable
         new DevOtpCodePolicy(
             _config,
             new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Development" },
-            NullLogger<DevOtpCodePolicy>.Instance));
+            NullLogger<DevOtpCodePolicy>.Instance),
+        new FakeDeletedAccountRegistry());
 
     private async Task SeedEmailIdentityAsync(string email)
     {
@@ -300,4 +301,7 @@ file sealed class TestAccountProvisioner(Balsm.Account.Infrastructure.Data.Accou
         string countryCode, string preferredLanguage, Guid preferredId, CancellationToken ct = default) =>
         new Balsm.Account.Infrastructure.Services.UserAccountProvisioner(db)
             .ProvisionWithPreferredIdAsync(countryCode, preferredLanguage, preferredId, ct);
+
+    public Task SeedNameAsync(Guid accountId, string? firstName, string? lastName, CancellationToken ct = default) =>
+        new Balsm.Account.Infrastructure.Services.UserAccountProvisioner(db).SeedNameAsync(accountId, firstName, lastName, ct);
 }

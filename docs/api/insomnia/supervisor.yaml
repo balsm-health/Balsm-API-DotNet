@@ -12,7 +12,7 @@ environments:
     modified: 1735689600000
     isPrivate: false
   data:
-    base_url: http://localhost:5050
+    base_url: http://localhost:5060
   subEnvironments:
   - name: local
     meta:
@@ -21,7 +21,7 @@ environments:
       modified: 1735689600000
       sortKey: 0
     data:
-      base_url: http://localhost:5050
+      base_url: http://localhost:5060
   - name: dev
     meta:
       id: env_supervisor_dev
@@ -286,7 +286,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"mode\": \"local\",\n  \"port\": 5050\n}\n"
+      text: "{\n  \"mode\": \"local\",\n  \"port\": 5060\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -511,7 +511,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"serverUrl\": \"https://peer.balsm.local:5050\",\n  \"code\": \"ABC123\"\n}\n"
+      text: "{\n  \"serverUrl\": \"https://peer.balsm.local:5060\",\n  \"code\": \"ABC123\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true
@@ -599,7 +599,7 @@ collection:
       value: 00000000-0000-0000-0000-000000000001
     body:
       mimeType: application/json
-      text: "{\n  \"code\": \"ABC123\",\n  \"serverId\": \"peer-server-id\",\n  \"serverName\": \"Peer Server\",\n  \"serverUrl\": \"https://peer.balsm.local:5050\",\n  \"apiKey\": \"peer-api-key\"\n}\n"
+      text: "{\n  \"code\": \"ABC123\",\n  \"serverId\": \"peer-server-id\",\n  \"serverName\": \"Peer Server\",\n  \"serverUrl\": \"https://peer.balsm.local:5060\",\n  \"apiKey\": \"peer-api-key\"\n}\n"
     settings:
       renderRequestBody: true
       encodeUrl: true

@@ -12,8 +12,11 @@ public sealed class GetSelfHandler(
 {
     public async Task<GetSelfResult> Handle(GetSelfQuery query, CancellationToken ct)
     {
+        // A valid token for an account that no longer exists (deleted on this
+        // or another device) is a sign-in problem, not a conflict: 401 sends the
+        // app back to sign-in.
         var account = await db.UserAccounts.FindAsync([query.UserId], ct)
-            ?? throw new InvalidOperationException("Account not found");
+            ?? throw new UnauthorizedAccessException("Account not found");
 
         int? dobYear = null;
         DateOnly? dob = null;

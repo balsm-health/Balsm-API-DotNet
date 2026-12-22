@@ -53,7 +53,11 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await handler.Handle(new IntakeDeletionCommand(account.Id, null, null), CancellationToken.None);
 
         (await _accountDb.UserAccounts.FindAsync(account.Id))!.DeletionState.Should().Be(DeletionState.DELETION_REQUESTED);
@@ -67,7 +71,11 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await handler.Handle(new IntakeDeletionCommand(account.Id, "AE", null), CancellationToken.None);
 
         _deletionDb.DeletionLogs.Single().CountryCodeAtDeletion.Should().Be("EG");
@@ -80,7 +88,11 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await handler.Handle(new IntakeDeletionCommand(account.Id, "EG", null), CancellationToken.None);
 
         var updated = await _accountDb.UserAccounts.FindAsync(account.Id);
@@ -97,7 +109,11 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await handler.Handle(new IntakeDeletionCommand(account.Id, "AE", "user_request"), CancellationToken.None);
 
         var log = await _deletionDb.DeletionLogs.FirstOrDefaultAsync();
@@ -114,7 +130,11 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var handler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await handler.Handle(new IntakeDeletionCommand(account.Id, "SA", null), CancellationToken.None);
         await handler.Handle(new IntakeDeletionCommand(account.Id, "SA", null), CancellationToken.None);
 
@@ -129,10 +149,14 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var intakeHandler = new IntakeDeletionHandler(_deletionDb, _accountDb);
+        var intakeHandler = new IntakeDeletionHandler(_deletionDb, _accountDb,
+            NSubstitute.Substitute.For<Balsm.Deletion.Infrastructure.Services.IDeletionConfirmationMailer>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntakeDeletionHandler>.Instance);
         await intakeHandler.Handle(new IntakeDeletionCommand(account.Id, "EG", null), CancellationToken.None);
 
-        var cancelHandler = new CancelDeletionHandler(_accountDb);
+        var cancelHandler = new CancelDeletionHandler(_accountDb, _deletionDb, TimeProvider.System);
         await cancelHandler.Handle(new CancelDeletionCommand(account.Id), CancellationToken.None);
 
         var updated = await _accountDb.UserAccounts.FindAsync(account.Id);
@@ -147,7 +171,7 @@ public sealed class DeletionFsmTests : IDisposable
         _accountDb.UserAccounts.Add(account);
         await _accountDb.SaveChangesAsync();
 
-        var cancelHandler = new CancelDeletionHandler(_accountDb);
+        var cancelHandler = new CancelDeletionHandler(_accountDb, _deletionDb, TimeProvider.System);
         var act = () => cancelHandler.Handle(new CancelDeletionCommand(account.Id), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>(

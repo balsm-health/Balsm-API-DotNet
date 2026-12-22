@@ -84,11 +84,11 @@ Script a backup from the server host with `curl` (admin session cookie required)
 
 ```bash
 # trigger a manual backup
-curl -fsS -X POST https://localhost:5051/api/v1/admin/backups \
+curl -fsS -X POST https://localhost:5061/api/v1/admin/backups \
   --cookie "$ADMIN_COOKIE"
 
 # change the schedule to hourly, keep 48
-curl -fsS -X PUT https://localhost:5051/api/v1/admin/backups/schedule \
+curl -fsS -X PUT https://localhost:5061/api/v1/admin/backups/schedule \
   --cookie "$ADMIN_COOKIE" -H 'Content-Type: application/json' \
   -d '{"cron":"0 * * * *","retention":48}'
 ```

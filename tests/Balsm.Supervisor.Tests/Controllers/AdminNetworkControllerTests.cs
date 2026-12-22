@@ -65,7 +65,7 @@ public sealed class AdminNetworkControllerTests : IDisposable
 
         ((ObjectResult)result).Value.Should().BeOfType<NetworkInfoResponse>()
             .Which.Should().Match<NetworkInfoResponse>(i =>
-                i.MdnsHostname == "balsm-clinic.local" && i.MdnsApiUrl == "http://balsm-clinic.local:5050");
+                i.MdnsHostname == "balsm-clinic.local" && i.MdnsApiUrl == "http://balsm-clinic.local:5060");
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class AdminNetworkControllerTests : IDisposable
         catch { /* Best effort cleanup */ }
     }
 
-    private AdminNetworkController CreateSut(int? port = 5050)
+    private AdminNetworkController CreateSut(int? port = 5060)
         => new(_networkDiscovery, _mdnsService, _connectionInfo, _statusService)
         {
             ControllerContext = SupervisorFactory.ControllerContextFor("localhost", port)

@@ -1,5 +1,6 @@
 using Balsm.Supervisor.Services;
 using Microsoft.AspNetCore.Mvc;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Controllers;
 
@@ -14,7 +15,7 @@ public class AdminNetworkController(
     [HttpGet]
     public async Task<IActionResult> Get()
     {
-        var port = HttpContext.Request.Host.Port ?? 5050;
+        var port = HttpContext.Request.Host.Port ?? ServerPorts.Standalone;
         var info = networkDiscovery.GetNetworkInfo(port);
         info.MdnsRegistered = mdnsService.IsRegistered;
 

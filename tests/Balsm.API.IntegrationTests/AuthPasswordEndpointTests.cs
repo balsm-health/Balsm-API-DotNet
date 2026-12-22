@@ -48,6 +48,115 @@ public sealed class AuthPasswordEndpointTests(LiteWebAppFactory factory)
     }
 
     [Fact]
+    public async Task SetPassword_FirstTime_NeedsNoCurrentPassword_AndKeepsCallersSession()
+    {
+        var user = await TestAuth.SignInAsync(factory, "set-keep@example.test");
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+
+        var set = await client.PostAsJsonAsync("/auth/password",
+            new Dictionary<string, object> { ["password"] = Password, ["device_id"] = user.DeviceId });
+
+        set.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RefreshAsync(user.RefreshToken, user.DeviceId)).Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ChangePassword_RevokesOtherSessions_KeepsCurrentOne()
+    {
+        const string email = "change-sessions@example.test";
+        var user = await TestAuth.SignInAsync(factory, email);
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+        (await client.PostAsJsonAsync("/auth/password",
+            new Dictionary<string, object> { ["password"] = Password, ["device_id"] = user.DeviceId }))
+            .EnsureSuccessStatusCode();
+        var otherDevice = Guid.NewGuid();
+        var other = await factory.CreateClient().PostAsJsonAsync("/auth/password/sign-in", new Dictionary<string, object>
+        {
+            ["email"] = email,
+            ["password"] = Password,
+            ["device_id"] = otherDevice,
+            ["device_label"] = "Other",
+        });
+        other.EnsureSuccessStatusCode();
+        var otherRefresh = (await TestAuth.ReadDataAsync(other)).GetProperty("refresh_token").GetString()!;
+        // The first set kept device A only; sign in again on A to get a live token for it.
+        var again = await factory.CreateClient().PostAsJsonAsync("/auth/password/sign-in", new Dictionary<string, object>
+        {
+            ["email"] = email,
+            ["password"] = Password,
+            ["device_id"] = user.DeviceId,
+            ["device_label"] = "A",
+        });
+        var current = await TestAuth.ReadDataAsync(again);
+
+        var change = await client.PostAsJsonAsync("/auth/password", new Dictionary<string, object>
+        {
+            ["password"] = "another-long-password",
+            ["current_password"] = Password,
+            ["device_id"] = user.DeviceId,
+        });
+
+        change.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RefreshAsync(current.GetProperty("refresh_token").GetString()!, user.DeviceId)).Should().Be(HttpStatusCode.OK);
+        (await RefreshAsync(otherRefresh, otherDevice)).Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ChangePassword_MissingCurrentPassword_Returns403CurrentPasswordRequired()
+    {
+        var user = await TestAuth.SignInAsync(factory, "change-missing@example.test");
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+        (await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string> { ["password"] = Password }))
+            .EnsureSuccessStatusCode();
+
+        var response = await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string> { ["password"] = "another-long-password" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await TestAuth.ReadErrorCodeAsync(response)).Should().Be("CurrentPasswordRequired");
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrentPassword_Returns403_AndOldPasswordStillWorks()
+    {
+        const string email = "change-wrong@example.test";
+        var user = await TestAuth.SignInAsync(factory, email);
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+        (await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string> { ["password"] = Password }))
+            .EnsureSuccessStatusCode();
+
+        var response = await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string>
+        {
+            ["password"] = "another-long-password",
+            ["current_password"] = "not-the-password",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await TestAuth.ReadErrorCodeAsync(response)).Should().Be("CurrentPasswordInvalid");
+        (await factory.CreateClient().PostAsJsonAsync("/auth/password/sign-in", SignInBody(email, Password)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ChangePassword_FiveWrongCurrentPasswords_Locks423()
+    {
+        var user = await TestAuth.SignInAsync(factory, "change-lock@example.test");
+        var client = TestAuth.CreateClient(factory, user.AccessToken);
+        (await client.PostAsJsonAsync("/auth/password", new Dictionary<string, string> { ["password"] = Password }))
+            .EnsureSuccessStatusCode();
+        var body = new Dictionary<string, string> { ["password"] = "another-long-password", ["current_password"] = "nope-nope-nope" };
+
+        for (var i = 0; i < 5; i++) await client.PostAsJsonAsync("/auth/password", body);
+        var locked = await client.PostAsJsonAsync("/auth/password", body);
+
+        locked.StatusCode.Should().Be((HttpStatusCode)423);
+        locked.Headers.Contains("Retry-After").Should().BeTrue();
+    }
+
+    private async Task<HttpStatusCode> RefreshAsync(string refreshToken, Guid deviceId) =>
+        (await factory.CreateClient().PostAsJsonAsync("/auth/refresh",
+            new Dictionary<string, object> { ["refresh_token"] = refreshToken, ["device_id"] = deviceId })).StatusCode;
+
+    [Fact]
     public async Task PasswordSignIn_CorrectPassword_ReturnsReturningUserSession()
     {
         const string email = "sign-in-ok@example.test";

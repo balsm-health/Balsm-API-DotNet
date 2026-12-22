@@ -35,6 +35,10 @@ public sealed class DeletionPurgeJobTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IDomainEventDispatcher>());
         services.AddSingleton(Substitute.For<IAccountFamilyLinkEraser>());
+        var revoker = Substitute.For<IAppleGrantRevoker>();
+        revoker.RevokeForAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns("no_apple_identity");
+        services.AddSingleton(revoker);
+        services.AddSingleton(Substitute.For<IAccountAuthEraser>());
         services.AddDbContext<AccountDbContext>(o => o.UseSqlite(_accountConnection));
         services.AddDbContext<DeletionDbContext>(o => o.UseSqlite(_deletionConnection));
         services.AddDbContext<CareTeamDbContext>(o => o.UseSqlite(_careTeamConnection));

@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Balsm.Supervisor.Models;
 using Microsoft.Extensions.Logging;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Services;
 
@@ -44,7 +45,7 @@ public sealed class NetworkDiscoveryService
         }, null, TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
     }
 
-    public NetworkInfoResponse GetNetworkInfo(int port = 5050)
+    public NetworkInfoResponse GetNetworkInfo(int port = ServerPorts.Standalone)
     {
         var addresses = GetLanAddresses();
         return new NetworkInfoResponse
@@ -99,7 +100,7 @@ public sealed class NetworkDiscoveryService
         return result;
     }
 
-    public string FormatConsoleBanner(int port = 5050)
+    public string FormatConsoleBanner(int port = ServerPorts.Standalone)
     {
         var addresses = GetLanAddresses();
         var lines = new List<string>
@@ -134,7 +135,7 @@ public sealed class NetworkDiscoveryService
         return string.Join(Environment.NewLine, lines);
     }
 
-    public string FormatFirstRunBanner(int port = 5050)
+    public string FormatFirstRunBanner(int port = ServerPorts.Standalone)
     {
         var httpsPort = port + 1;
         var lines = new List<string>

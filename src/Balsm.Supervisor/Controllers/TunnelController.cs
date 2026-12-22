@@ -5,6 +5,7 @@ using Balsm.Supervisor.Models;
 using Balsm.Supervisor.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Balsm.Infrastructure.Configuration;
 
 namespace Balsm.Supervisor.Controllers;
 
@@ -81,7 +82,7 @@ public class AdminTunnelController(
 
         // Start the tunnel
         tunnelService.RegisteredUrl = registryResponse.TunnelUrl;
-        var port = HttpContext.Request.Host.Port ?? 5050;
+        var port = HttpContext.Request.Host.Port ?? ServerPorts.Standalone;
         await tunnelService.StartTunnelAsync("named", registryResponse.TunnelToken, port);
 
         return Ok(BuildStatusResponse());
@@ -148,7 +149,7 @@ public class AdminTunnelController(
             return BadRequest(new { Message = "Token is required for named tunnels" });
         }
 
-        var port = HttpContext.Request.Host.Port ?? 5050;
+        var port = HttpContext.Request.Host.Port ?? ServerPorts.Standalone;
         await tunnelService.StartTunnelAsync(request.Type, request.Token, port);
 
         return Ok(BuildStatusResponse());

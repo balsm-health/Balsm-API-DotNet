@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
@@ -18,9 +21,18 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
         .WithPassword("balsm_test_pw")
         .Build();
 
+    private readonly string _localDb = Path.Combine(Path.GetTempPath(), $"balsm-pg-local-{Guid.NewGuid():N}.db");
+
     public async Task InitializeAsync()
     {
         await _postgres.StartAsync();
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        TestIsolationGuard.Assert(host.Services.GetRequiredService<IConfiguration>());
+        return host;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -32,6 +44,8 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
         // handler throws IDX10703 on the first request, anonymous ones included.
         foreach (var (key, value) in new Dictionary<string, string>
         {
+            ["Database:Provider"] = "Sqlite",
+            ["Database:ConnectionString"] = $"Data Source={_localDb}",
             ["CloudDatabase:Provider"] = "postgresql",
             ["CloudDatabase:ConnectionString"] = _postgres.GetConnectionString(),
             ["Jwt:Secret"] = "test-secret-at-least-32-bytes-long!!",
@@ -43,6 +57,7 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
             // Disable Resend, reCAPTCHA, Sentry in tests
             ["Resend:ApiKey"] = "",
             ["Sentry:Dsn"] = "",
+            ["Redis:ConnectionString"] = "",
             // ~19k rows, imported on every boot unless switched off.
             ["CareDirectory:ImportOnStartup"] = "false",
         })
@@ -56,5 +71,13 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
     public new async Task DisposeAsync()
     {
         await _postgres.DisposeAsync();
+        try
+        {
+            if (File.Exists(_localDb)) File.Delete(_localDb);
+        }
+        catch (IOException)
+        {
+            // A still-open connection holding the file is not a test failure.
+        }
     }
 }

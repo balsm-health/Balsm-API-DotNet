@@ -65,6 +65,19 @@ public sealed class RedisRateLimitStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Peek_LimitReached_BlocksWithoutConsuming()
+    {
+        (await _store.PeekAsync("peek", 2)).Allowed.Should().BeTrue();
+        await _store.TryConsumeAsync("peek", 2, TimeSpan.FromMinutes(10));
+        (await _store.PeekAsync("peek", 2)).Allowed.Should().BeTrue();
+        await _store.TryConsumeAsync("peek", 2, TimeSpan.FromMinutes(10));
+
+        var decision = await _store.PeekAsync("peek", 2);
+
+        (decision.Allowed, decision.RetryAfterSeconds > 0).Should().Be((false, true));
+    }
+
+    [Fact]
     public async Task TryConsume_ConcurrentCalls_NeverExceedLimit()
     {
         const int limit = 5;

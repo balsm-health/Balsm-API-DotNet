@@ -397,7 +397,7 @@ namespace Balsm.Infrastructure.Migrations.Npgsql.Migrations
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             IsDeleted = false,
                             Key = "bind_http_port",
-                            Value = "5050"
+                            Value = "5060"
                         },
                         new
                         {
@@ -405,7 +405,7 @@ namespace Balsm.Infrastructure.Migrations.Npgsql.Migrations
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             IsDeleted = false,
                             Key = "bind_https_port",
-                            Value = "5051"
+                            Value = "5061"
                         },
                         new
                         {

@@ -246,6 +246,7 @@ namespace Balsm.Account.Infrastructure.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.Property<DateTime?>("ReleasedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("released_at");
 

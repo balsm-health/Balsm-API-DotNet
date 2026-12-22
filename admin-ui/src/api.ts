@@ -235,7 +235,7 @@ export function apiBase(): string {
   if (typeof window === 'undefined') return '';
   const { protocol, hostname, port } = window.location;
   if ((hostname.endsWith('.local') || hostname.endsWith('.health')) && !hostname.startsWith('api.')) {
-    // Preserve the panel's port (dev: 5050/5051) so api.<host> is reachable on
+    // Preserve the panel's port (dev: 5060/5061) so api.<host> is reachable on
     // the same port. In production the panel runs on 80/443 → no port suffix.
     const p = port ? `:${port}` : '';
     return `${protocol}//api.${hostname}${p}`;

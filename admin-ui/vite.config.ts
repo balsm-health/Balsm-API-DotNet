@@ -10,8 +10,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:5050',
-      '/connect': 'http://localhost:5050',
+      '/api': 'http://localhost:5060',
+      '/connect': 'http://localhost:5060',
     },
   },
 })
