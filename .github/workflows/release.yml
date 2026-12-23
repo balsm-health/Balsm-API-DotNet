@@ -29,6 +29,8 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.x'
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - name: Resolve version
         id: version
@@ -62,6 +64,8 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.x'
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - name: Build & package all platforms (Standalone)
         run: bash scripts/publish-standalone.sh --version ${{ needs.build-cloud.outputs.version }}
